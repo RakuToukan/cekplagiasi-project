@@ -27,7 +27,8 @@ CONTOH = [
     ("Coba dokumen contoh", Path(__file__).parent / "sample_docs", "Dokumen contoh"),
     ("Coba contoh semua plagiat (4 dokumen)", Path(__file__).parent / "sample_docs_plagiat", "Contoh semua plagiat"),
 ]
-KOLOM_TABEL = [4.2, 2.6, 2.6, 1.6]
+KOLOM_DEV = [3.3, 2.0, 1.35, 1.35, 1.35, 1.4]
+KOLOM_USER = [4.2, 2.6, 2.6, 1.6]
 
 st.set_page_config(page_title="TimPa · Cek Plagiasi", page_icon="📄", layout="wide")
 
@@ -56,7 +57,9 @@ def analisis(docs: tuple) -> list:
             if iy == ix:
                 continue
             r = ambil_pasangan(hasil, ix, iy)
-            skor.append({k: r[k] for k in ("jaccard", "sama", "gabungan")} | {"nama": nama[iy]})
+            skor.append(
+                {k: r[k] for k in ("jaccard", "cosine", "euclidean", "sama", "gabungan", "waktu")} | {"nama": nama[iy]}
+            )
         skor.sort(key=lambda r: -r["jaccard"])
         segmen = susun_segmen(ix, nama, teks, pres, fps)
         jaccard_ke = {r["nama"]: r["jaccard"] for r in skor}
@@ -73,6 +76,10 @@ def analisis(docs: tuple) -> list:
                 "segmen": segmen,
                 "sumber": sumber,
                 "similarity": skor[0]["jaccard"] if skor else 0.0,
+                "cosine_max": max((r["cosine"] for r in skor), default=0.0),
+                "euclidean_max": max((r["euclidean"] for r in skor), default=0.0),
+                # waktu komputasi per algoritma: Rabin-Karp + rumus, dijumlah atas semua dokumen lain
+                "waktu_ms": {m: 1000 * sum(r["waktu"][m] for r in skor) for m in ("jaccard", "cosine", "euclidean")},
                 "kata_cocok": sum(s["kata"] for s in segmen),
             }
         )
@@ -169,7 +176,17 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .brand-ikon .ico { width: 22px; height: 22px; }
 .brand b { display: block; font-size: 16px; color: var(--ink); line-height: 1.2; }
 .brand small { color: var(--muted); font-size: 12px; }
-[class*="st-key-nav_"] button p { color: #3a4a5a; font-weight: 500; font-size: 15px; }
+[class*="st-key-nav_"] button p { color: #3a4a5a; font-weight: 500; font-size: 15px; white-space: nowrap; }
+.st-key-mode_tabel { display: flex; justify-content: flex-end; }
+/* judul tabel mengisi sisa lebar, tombol mode selebar isinya di pojok kanan */
+@media (min-width: 641px) {
+  .st-key-kepala_tabel [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+  .st-key-kepala_tabel [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
+  .st-key-kepala_tabel [data-testid="stColumn"]:last-child { flex: 0 0 auto !important; width: auto !important; }
+}
+@media (max-width: 640px) { .st-key-mode_tabel { justify-content: flex-start; } }
+.st-key-mode_tabel [data-baseweb="button-group"] { flex-wrap: nowrap; }
+.st-key-mode_tabel button { white-space: nowrap; }
 [class*="st-key-nav_"] button:hover p { color: var(--primary); }
 
 /* hero */
@@ -227,7 +244,10 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .sel-judul small { color: var(--muted); font-size: 12px; }
 .sel-waktu { color: #4a5a6a; font-size: 14px; }
 .sim { display: flex; align-items: center; gap: 12px; }
-.sim-badge { border-radius: 999px; padding: 5px 14px; font-weight: 700; font-size: 13px; min-width: 56px; text-align: center; }
+.sim:has(.sim-waktu) { flex-direction: column; align-items: flex-start; gap: 4px; }
+.sim-waktu { color: var(--muted); font-size: 11.5px; padding-left: 4px; }
+.sim-badge { border-radius: 999px; padding: 5px 10px; font-weight: 700; font-size: 13px; min-width: 56px;
+  text-align: center; white-space: nowrap; }
 .sim-bar { flex: 1; max-width: 100px; height: 5px; background: #e3ebf0; border-radius: 9px; overflow: hidden; }
 .sim-bar i { display: block; height: 100%; border-radius: 9px; }
 .biru .sim-badge, .badge-biru { background: var(--biru-bg); color: var(--biru); }
@@ -376,11 +396,23 @@ def kaki_halaman():
     )
 
 
-def sel_similarity(persen: float) -> str:
-    lvl = tingkat(persen)[0]
+def waktu_teks(ms: float) -> str:
+    return f"{ms:.3f} ms"
+
+
+def sel_kemiripan(persen: float) -> str:
+    """Mode user: badge Jaccard dengan bar, tanpa waktu komputasi."""
     return (
-        f'<div class="sim {lvl}"><span class="sim-badge">{persen:.0f}%</span>'
+        f'<div class="sim {tingkat(persen)[0]}"><span class="sim-badge">{persen:.2f}%</span>'
         f'<span class="sim-bar"><i style="width:{min(persen, 100):.1f}%"></i></span></div>'
+    )
+
+
+def sel_skor(persen: float, waktu_ms: float) -> str:
+    """Badge skor kemiripan (warna mengikuti kategori) dengan waktu komputasi di bawahnya."""
+    return (
+        f'<div class="sim {tingkat(persen)[0]}"><span class="sim-badge">{persen:.2f}%</span>'
+        f'<small class="sim-waktu">{waktu_teks(waktu_ms)}</small></div>'
     )
 
 
@@ -451,30 +483,56 @@ def halaman_cek():
 def tabel_hasil():
     jumlah = sum(len(b["docs"]) for b in ss.riwayat)
     with st.container(key="card_tabel"):
-        st.html(
+        kepala_tabel = st.container(key="kepala_tabel")
+        kiri, kanan = kepala_tabel.columns(2, vertical_alignment="top")
+        with kanan:
+            # mode disimpan di ss.mode_simpan agar tetap terpilih setelah pindah halaman
+            st.segmented_control(
+                "Mode tampilan", ["Simple", "Detailed"], default=ss.get("mode_simpan") if ss.get("mode_simpan") in ("Simple", "Detailed") else "Simple",
+                key="mode_tabel", label_visibility="collapsed",
+                on_change=lambda: ss.update(mode_simpan=ss.mode_tabel or "Simple"),
+            )
+        dev = ss.get("mode_simpan") == "Detailed"
+        keterangan = (
+            "Skor Jaccard, Cosine, dan Euclidean adalah nilai tertinggi dokumen tersebut terhadap dokumen lain "
+            "dalam satu pengecekan. Angka kecil di bawah skor adalah waktu komputasi algoritma tersebut "
+            "(pencocokan Rabin-Karp + rumus) terhadap semua dokumen lain."
+            if dev else
+            "Kemiripan adalah nilai Jaccard tertinggi dokumen tersebut terhadap dokumen lain dalam satu pengecekan."
+        )
+        kiri.html(
             '<div class="kartu-judul"><div><h3>Tabel Hasil Pengecekan '
             f'<span class="chip" style="margin-left:10px;vertical-align:3px">{jumlah} hasil</span></h3>'
-            "<p>Riwayat pemeriksaan dokumen Anda.</p></div></div>"
+            f"<p>Riwayat pemeriksaan dokumen Anda. {keterangan}</p></div></div>"
         )
         if not ss.riwayat:
             st.html('<div class="kosong">Belum ada pemeriksaan. Unggah dokumen di formulir di atas.</div>')
             return
-        kepala = st.columns(KOLOM_TABEL)
-        for kol, teks in zip(kepala, ["Judul Submisi", "Tanggal/Waktu", "Similarity Tertinggi", "Aksi"]):
+        kolom = KOLOM_DEV if dev else KOLOM_USER
+        judul_kolom = (
+            ["Judul Submisi", "Tanggal/Waktu", "Jaccard", "Cosine", "Euclidean", "Aksi"]
+            if dev else ["Judul Submisi", "Tanggal/Waktu", "Kemiripan", "Aksi"]
+        )
+        for kol, teks in zip(st.columns(kolom), judul_kolom):
             kol.html(f'<div class="th">{teks}</div>')
         for batch in ss.riwayat:
             for ix, hx in enumerate(analisis(batch["docs"])):
                 with st.container(key=f"row_{batch['id']}_{ix}"):
-                    c = st.columns(KOLOM_TABEL, vertical_alignment="center")
+                    c = st.columns(kolom, vertical_alignment="center")
                     sub = f"Submisi: {esc(batch['judul'])}" if batch["judul"] else esc(hx["nama"])
                     c[0].html(
                         f'<div class="sel-judul"><div class="ikon">{IKON_DOK}</div>'
                         f'<div><b>{esc(judul_dokumen(hx["nama"]))}</b><small>{sub}</small></div></div>'
                     )
                     c[1].html(f'<div class="sel-waktu">{esc(batch["waktu"])}</div>')
-                    c[2].html(sel_similarity(hx["similarity"]))
-                    c[3].button("Lihat Hasil  →", key=f"lihat_{batch['id']}_{ix}", type="tertiary",
-                                on_click=buka, args=(batch["id"], ix))
+                    if dev:
+                        c[2].html(sel_skor(hx["similarity"], hx["waktu_ms"]["jaccard"]))
+                        c[3].html(sel_skor(hx["cosine_max"], hx["waktu_ms"]["cosine"]))
+                        c[4].html(sel_skor(hx["euclidean_max"], hx["waktu_ms"]["euclidean"]))
+                    else:
+                        c[2].html(sel_kemiripan(hx["similarity"]))
+                    c[-1].button("Lihat Hasil  →", key=f"lihat_{batch['id']}_{ix}", type="tertiary",
+                                 on_click=buka, args=(batch["id"], ix))
 
 
 # ================================================================ halaman: rincian hasil
@@ -661,18 +719,25 @@ def halaman_panduan():
         "<h4>Cara kerja singkat</h4><p>Teks dibersihkan (huruf kecil, hapus angka dan tanda baca), kata henti "
         "dihapus, dan imbuhan dipotong dengan Sastrawi. Teks lalu dipecah menjadi n-gram dua kata, setiap n-gram "
         "diubah menjadi nilai hash dengan Rolling Hash, dan dicocokkan dengan algoritma Rabin-Karp. Skor dihitung "
-        "dengan Jaccard Coefficient: jumlah fingerprint yang sama dibagi jumlah fingerprint unik gabungan "
-        "kedua dokumen.</p></div>"
+        "dengan tiga ukuran:</p><ul>"
+        "<li><b>Jaccard</b>: jumlah fingerprint yang sama dibagi jumlah fingerprint unik gabungan kedua dokumen. "
+        "Skor utama untuk tingkat kemiripan dan warna kategori.</li>"
+        "<li><b>Cosine</b>: sudut antara vektor frekuensi fingerprint kedua dokumen.</li>"
+        "<li><b>Euclidean</b>: jarak antara vektor frekuensi yang sudah dinormalisasi, diubah menjadi persen "
+        "(jarak 0 = 100%).</li></ul>"
+        "<p><b>Waktu komputasi</b> di bawah setiap skor pada tabel hasil = waktu pencocokan Rabin-Karp ditambah "
+        "waktu menghitung rumus ukuran tersebut, dijumlah untuk semua dokumen lain. Waktu preprocessing dan "
+        "hashing tidak dihitung karena sama untuk ketiga ukuran.</p></div>"
     )
     kaki_halaman()
 
 
 def halaman_tentang():
     anggota = [
-        ("Rafif Rizal Ali Ahmadi", "Perencanaan, implementasi hashing dan algoritma, pengujian"),
-        ("Aldi Nur Cholis", "Studi literatur, implementasi hashing dan algoritma"),
-        ("Putri Aulia Rahmah", "Studi literatur, preprocessing, laporan dan dokumentasi"),
-        ("Rakha Ariqah Wijaya", "Pengajuan proposal, data collection"),
+        ("Rafif Rizal Ali Ahmadi", "Ideasi, Implementasi Algoritma, Testing"),
+        ("Aldi Nur Cholis", "Studi literatur, Analisis Kompleksitas"),
+        ("Putri Aulia Rahmah", "Testing, Preprocessing"),
+        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployement, UI/UX, Design Prototype"),
     ]
     tim = "".join(f"<div><b>{esc(n)}</b><span>{esc(p)}</span></div>" for n, p in anggota)
     st.html(

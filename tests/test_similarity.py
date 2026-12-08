@@ -50,3 +50,29 @@ def test_matriks_simetris_diagonal_kosong(pre, contoh):
     m = matriks(["a", "b", "c"], bandingkan_semua(fps))
     assert m.isna().values.diagonal().all()
     assert (m.fillna(0).values == m.fillna(0).values.T).all()
+
+
+def test_cosine_euclidean_identik_dan_berbeda(pre):
+    teks = "Algoritma Rabin-Karp menggunakan fungsi hash untuk mencocokkan string pada dokumen."
+    r = bandingkan_pasangan(fp_dari(pre, teks), fp_dari(pre, teks))
+    assert r["cosine"] == pytest.approx(100)
+    assert r["euclidean"] == pytest.approx(100)
+    r = bandingkan_pasangan(
+        fp_dari(pre, "Kucing hitam tidur di atas kasur empuk."),
+        fp_dari(pre, "Pemerintah membangun jembatan baru di provinsi timur."),
+    )
+    assert r["cosine"] == 0 and r["euclidean"] == pytest.approx(0)
+
+
+def test_cosine_euclidean_contoh_notebook(pre, contoh):
+    """Cosine pakai vektor frekuensi; Euclidean = 1 − ‖a/‖a‖ − b/‖b‖‖ / √2."""
+    import math
+
+    fa, fb = fp_dari(pre, contoh[0]), fp_dari(pre, contoh[1])
+    r = bandingkan_pasangan(fa, fb)
+    assert round(r["cosine"], 2) == 34.04
+    # untuk vektor ternormalisasi, d² = 2 − 2·cos, jadi Euclidean bisa dicek dari Cosine
+    cos = r["cosine"] / 100
+    assert r["euclidean"] == pytest.approx(100 * (1 - math.sqrt(2 - 2 * cos) / math.sqrt(2)))
+    assert set(r["waktu"]) == {"jaccard", "cosine", "euclidean"}
+    assert all(w >= 0 for w in r["waktu"].values())

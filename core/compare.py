@@ -1,29 +1,41 @@
 """FR-10: perbandingan all-vs-all. Setiap dokumen bergantian menjadi X.
 
-Jaccard simetris, jadi setiap pasangan i < j cukup dihitung sekali
-(n(n-1)/2 pasangan).
+Jaccard, Cosine, dan Euclidean simetris, jadi setiap pasangan i < j cukup dihitung
+sekali (n(n-1)/2 pasangan).
 """
+import time
 from typing import Dict, List, Tuple
 
 import numpy as np
 import pandas as pd
 
 from .rabin_karp import cocokkan
-from .similarity import jaccard
+from .similarity import cosine, euclidean, jaccard
 
 
 def bandingkan_pasangan(fp_a: dict, fp_b: dict) -> dict:
+    """Bandingkan dua fingerprint. Waktu (detik) dicatat per algoritma:
+    pencocokan Rabin-Karp (dipakai ketiganya) + rumus masing-masing ukuran."""
+    t = time.perf_counter()
     hasil = cocokkan(fp_a, fp_b)
+    t_rabin_karp = time.perf_counter() - t
+
     n_a = len(fp_a["fingerprint"])
     n_b = len(fp_b["fingerprint"])
     n_sama = len(hasil["hash_valid"])
-    hasil.update(
-        n_a=n_a,
-        n_b=n_b,
-        sama=n_sama,
-        gabungan=n_a + n_b - n_sama,
-        jaccard=jaccard(n_sama, n_a, n_b),
-    )
+    hasil.update(n_a=n_a, n_b=n_b, sama=n_sama, gabungan=n_a + n_b - n_sama)
+
+    waktu = {}
+    t = time.perf_counter()
+    hasil["jaccard"] = jaccard(n_sama, n_a, n_b)
+    waktu["jaccard"] = t_rabin_karp + time.perf_counter() - t
+    t = time.perf_counter()
+    hasil["cosine"] = cosine(fp_a["fingerprint"], fp_b["fingerprint"], hasil["hash_valid"])
+    waktu["cosine"] = t_rabin_karp + time.perf_counter() - t
+    t = time.perf_counter()
+    hasil["euclidean"] = euclidean(fp_a["fingerprint"], fp_b["fingerprint"], hasil["hash_valid"])
+    waktu["euclidean"] = t_rabin_karp + time.perf_counter() - t
+    hasil["waktu"] = waktu
     return hasil
 
 
