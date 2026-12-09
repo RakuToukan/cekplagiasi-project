@@ -840,9 +840,9 @@ def halaman_panduan():
 def halaman_tentang():
     anggota = [
         ("Rafif Rizal Ali Ahmadi", "Ideasi, Implementasi Algoritma, Testing"),
-        ("Aldi Nur Cholis", "Studi literatur, Analisis Kompleksitas"),
-        ("Putri Aulia Rahmah", "Testing, Preprocessing"),
-        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployment, UI/UX, Design Prototype"),
+        ("Muhammad Aldi Nur Cholis", "Studi literatur, UX Arsitektur"),
+        ("Putri Aulia Rahmah", "Project Manager, Testing, Preprocessing"),
+        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployment, Desain UI/UX, Desain Prototype"),
     ]
     tim = "".join(f"<div><b>{esc(n)}</b><span>{esc(p)}</span></div>" for n, p in anggota)
     st.html(
