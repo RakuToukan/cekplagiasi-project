@@ -848,7 +848,7 @@ def halaman_tentang():
     st.html(
         '<div class="kartu statis"><h2>Tentang Kami</h2>'
         "<p>TimPa (Teks Similarity Plagiasi) adalah prototipe platform deteksi plagiarisme untuk Tugas Akhir "
-        "mata kuliah Desain dan Analisis Algoritma. Aplikasi ini mengukur tingkat kemiripan suatu dokumen "
+        "mata kuliah Desain dan Analisis Algoritma. Aplikasi ini mendeteksi dan mengukur tingkat kemiripan suatu dokumen "
         "dengan dokumen lainnya menggunakan algoritma Rabin-Karp, sebagai alternatif gratis dari alat "
         "deteksi plagiarisme berbayar.</p>"
         f"<h4>Tim</h4><div class=\"tim\">{tim}</div></div>"
