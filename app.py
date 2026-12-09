@@ -840,15 +840,15 @@ def halaman_panduan():
 def halaman_tentang():
     anggota = [
         ("Rafif Rizal Ali Ahmadi", "Ideasi, Implementasi Algoritma, Testing"),
-        ("Muhammad Aldi Nur Cholis", "Studi literatur, UX Arsitektur"),
+        ("Muhammad Aldi Nur Cholis", "Studi literatur, Analisis Kompleksitas, Design UI/UX"),
         ("Putri Aulia Rahmah", "Project Manager, Testing, Preprocessing"),
-        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployment, Desain UI/UX, Desain Prototype"),
+        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployment, Leader UI/UX, Design Prototype"),
     ]
     tim = "".join(f"<div><b>{esc(n)}</b><span>{esc(p)}</span></div>" for n, p in anggota)
     st.html(
         '<div class="kartu statis"><h2>Tentang Kami</h2>'
         "<p>TimPa (Teks Similarity Plagiasi) adalah prototipe platform deteksi plagiarisme untuk Tugas Akhir "
-        "mata kuliah Desain dan Analisis Algoritma. Aplikasi ini mengukur tingkat kemiripan suatu dokumen "
+        "mata kuliah Desain dan Analisis Algoritma. Aplikasi ini mendeteksi dan mengukur tingkat kemiripan suatu dokumen "
         "dengan dokumen lainnya menggunakan algoritma Rabin-Karp, sebagai alternatif gratis dari alat "
         "deteksi plagiarisme berbayar.</p>"
         f"<h4>Tim</h4><div class=\"tim\">{tim}</div></div>"
