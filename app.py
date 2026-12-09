@@ -358,11 +358,14 @@ def terjemahkan_cache(teks: str) -> str:
     return terjemahkan_teks(teks)
 
 
-def terjemahkan_dokumen(docs: list, log: list) -> tuple:
+def terjemahkan_dokumen(docs: list, log: list, progres=None) -> tuple:
     """Terjemahkan dokumen berbahasa Inggris ke Indonesia sebelum diproses.
-    Mengembalikan (docs baru, {nama: teks asli} untuk dokumen yang diterjemahkan)."""
+    Mengembalikan (docs baru, {nama: teks asli} untuk dokumen yang diterjemahkan).
+    progres(i, nama) dipanggil sebelum setiap dokumen diproses."""
     hasil, asli = [], {}
-    for nama, teks in docs:
+    for i, (nama, teks) in enumerate(docs):
+        if progres:
+            progres(i, nama)
         if deteksi_bahasa(teks) != "en":
             hasil.append((nama, teks))
             continue
@@ -376,16 +379,37 @@ def terjemahkan_dokumen(docs: list, log: list) -> tuple:
 
 
 def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
+    """Jalankan pengecekan dengan progress bar per tahap:
+    baca dokumen -> (terjemahan) -> preprocessing per dokumen -> Rabin-Karp dan skor kemiripan."""
+    bar = st.progress(0.0, text="Membaca dokumen...")
     docs, log = bangun_korpus(files, satu_baris=False)
     if len(docs) < 2:
+        bar.empty()
         ss.pesan = ("error", "Butuh minimal dua dokumen yang bisa dibaca. " + " ".join(log))
         return
+    n = len(docs)
+    total = 2 + n + (n if terjemahkan else 0)  # baca + (terjemahan) + preprocessing + perbandingan
+    langkah = 1
+
+    def maju(teks: str):
+        nonlocal langkah
+        bar.progress(min(langkah / total, 1.0), text=teks)
+        langkah += 1
+
     asli = {}
     if terjemahkan:
-        with st.spinner("Mendeteksi bahasa dan menerjemahkan dokumen berbahasa Inggris..."):
-            docs, asli = terjemahkan_dokumen(docs, log)
-    with st.spinner("Memeriksa kemiripan dokumen..."):
-        analisis(tuple(docs))
+        docs, asli = terjemahkan_dokumen(
+            docs, log, progres=lambda i, nama: maju(f"Deteksi bahasa & terjemahan: {nama} ({i + 1}/{n})")
+        )
+    maju("Menyiapkan Sastrawi...")
+    pre = ambil_preprocessor()
+    langkah -= 1  # persiapan Sastrawi tidak dihitung sebagai langkah
+    for i, (nama, teks) in enumerate(docs):
+        maju(f"Preprocessing: {nama} ({i + 1}/{n})")
+        pre.proses(teks)  # mengisi cache stemming, jadi analisis() berikutnya lebih cepat
+    maju(f"Mencocokkan fingerprint (Rabin-Karp) dan menghitung kemiripan {n * (n - 1) // 2} pasangan...")
+    analisis(tuple(docs))
+    bar.progress(1.0, text="Selesai")
     ss.riwayat.insert(
         0,
         {
