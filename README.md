@@ -4,10 +4,11 @@
 
 1. Unggah n dokumen (`.txt`, `.pdf`, `.docx`).
 2. Semua dokumen digabung menjadi `corpus.txt`, satu dokumen per baris: `nama<TAB>teks`.
-3. Preprocessing (Sastrawi): huruf kecil, hapus URL, angka, tanda baca, tokenisasi, hapus kata henti, potong imbuhan.
-4. N-gram kata, lalu Rolling Hash `H = (c1*b^(k-1) + ... + ck) mod q` menjadi fingerprint.
-5. Setiap dokumen bergantian menjadi X dan dibandingkan dengan semua dokumen lain (Rabin-Karp dengan verifikasi string).
-6. Hasil: Jaccard Coefficient per pasangan, bagian cocok bernomor, dan laporan HTML.
+3. (Opsional) Dokumen berbahasa Inggris dideteksi lalu diterjemahkan ke Indonesia.
+4. Preprocessing (Sastrawi): huruf kecil, hapus URL, angka, tanda baca, tokenisasi, hapus kata henti, potong imbuhan.
+5. N-gram kata, lalu Rolling Hash `H = (c1*b^(k-1) + ... + ck) mod q` menjadi fingerprint.
+6. Setiap dokumen bergantian menjadi X dan dibandingkan dengan semua dokumen lain (Rabin-Karp dengan verifikasi string).
+7. Hasil: Jaccard Coefficient per pasangan, bagian cocok bernomor, dan laporan HTML.
 
 ## Tampilan
 
@@ -60,6 +61,7 @@ core/compare.py     all-vs-all, tabel, matriks
 core/highlight.py   highlight kosakata plagiat (fungsi dasar)
 core/segmen.py      bagian cocok bernomor: deretan n-gram cocok, jenis identik/parafrase
 core/laporan.py     HTML pratinjau dokumen, kartu segmen, laporan unduhan
+core/translate.py   deteksi bahasa + terjemahan EN->ID (Google gtx, cadangan MyMemory)
 .streamlit/config.toml  tema terang dan batas unggah 10 MB
 tests/              unit test
 sample_docs/        dokumen contoh (2 dokumen notebook + 1 dokumen berbeda topik)
@@ -71,3 +73,4 @@ sample_docs_plagiat/ 4 dokumen yang saling menjiplak (salin, parafrase, gabungan
 - **Similarity:** hanya Jaccard Coefficient, `J = |A ∩ B| / |A ∪ B|` pada himpunan fingerprint unik.
 - **Modulus:** `10^9` seperti notebook. Collision hash disaring lewat verifikasi string (spurious hit).
 - PDF hasil scan (gambar) tidak memiliki teks dan akan dilewati.
+- Fitur terjemahan mengirim teks dokumen ke layanan pihak ketiga (translate.googleapis.com, cadangan MyMemory) dan butuh koneksi internet.

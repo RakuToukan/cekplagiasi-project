@@ -20,12 +20,15 @@ from core.ngram import buat_ngram
 from core.preprocess import PreprosesingTeks
 from core.rolling_hash import MOD_NOTEBOOK, buat_fingerprint
 from core.segmen import sumber_teratas, susun_segmen
+from core.translate import deteksi_bahasa, terjemahkan_teks
 
 N_GRAM, BASIS, MODULUS = 2, 3, MOD_NOTEBOOK
 WIB = timezone(timedelta(hours=7))
+# (label tombol, folder, judul submisi, terjemahkan EN->ID)
 CONTOH = [
-    ("Coba dokumen contoh", Path(__file__).parent / "sample_docs", "Dokumen contoh"),
-    ("Coba contoh semua plagiat (4 dokumen)", Path(__file__).parent / "sample_docs_plagiat", "Contoh semua plagiat"),
+    ("Coba dokumen contoh", Path(__file__).parent / "sample_docs", "Dokumen contoh", False),
+    ("Coba contoh semua plagiat (4 dokumen)", Path(__file__).parent / "sample_docs_plagiat", "Contoh semua plagiat", False),
+    ("Coba contoh terjemahan (EN & ID)", Path(__file__).parent / "sample_docs_terjemahan", "Contoh terjemahan", True),
 ]
 KOLOM_DEV = [3.3, 2.0, 1.35, 1.35, 1.35, 1.4]
 KOLOM_USER = [4.2, 2.6, 2.6, 1.6]
@@ -178,11 +181,13 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .brand small { color: var(--muted); font-size: 12px; }
 [class*="st-key-nav_"] button p { color: #3a4a5a; font-weight: 500; font-size: 15px; white-space: nowrap; }
 .st-key-mode_tabel { display: flex; justify-content: flex-end; }
+.st-key-card_skor { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 14px 20px; }
+.skor-tabel td.n small { display: block; color: var(--muted); font-weight: 400; font-size: 11px; }
 /* judul tabel mengisi sisa lebar, tombol mode selebar isinya di pojok kanan */
 @media (min-width: 641px) {
-  .st-key-kepala_tabel [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
-  .st-key-kepala_tabel [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
-  .st-key-kepala_tabel [data-testid="stColumn"]:last-child { flex: 0 0 auto !important; width: auto !important; }
+  [class*="st-key-kepala_"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+  [class*="st-key-kepala_"] [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
+  [class*="st-key-kepala_"] [data-testid="stColumn"]:last-child { flex: 0 0 auto !important; width: auto !important; }
 }
 @media (max-width: 640px) { .st-key-mode_tabel { justify-content: flex-start; } }
 .st-key-mode_tabel [data-baseweb="button-group"] { flex-wrap: nowrap; }
@@ -303,6 +308,7 @@ header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecor
 .skor-tabel td.n { text-align: right; white-space: nowrap; font-weight: 600; }
 .subjudul { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted); margin: 4px 0 10px; }
 .badge-netral { background: #eef2f5; color: var(--muted); }
+.badge-terjemahan { background: #eef2f5; color: #34475a; }
 .kepala .badge { margin-left: 8px; font-size: 11.5px; padding: 3px 10px; }
 .judul-bagian { margin-top: 10px; }
 .judul-bagian h3 { font-size: 19px; font-weight: 700; color: var(--ink); margin: 0; padding: 0; }
@@ -345,11 +351,37 @@ def cari_batch(id_batch: int):
     return next((b for b in ss.riwayat if b["id"] == id_batch), None)
 
 
-def jalankan_cek(files: list, judul: str):
+@st.cache_data(show_spinner=False, max_entries=256)
+def terjemahkan_cache(teks: str) -> str:
+    return terjemahkan_teks(teks)
+
+
+def terjemahkan_dokumen(docs: list, log: list) -> tuple:
+    """Terjemahkan dokumen berbahasa Inggris ke Indonesia sebelum diproses.
+    Mengembalikan (docs baru, {nama: teks asli} untuk dokumen yang diterjemahkan)."""
+    hasil, asli = [], {}
+    for nama, teks in docs:
+        if deteksi_bahasa(teks) != "en":
+            hasil.append((nama, teks))
+            continue
+        try:
+            hasil.append((nama, terjemahkan_cache(teks)))
+            asli[nama] = teks
+        except Exception as e:
+            log.append(f"{nama}: gagal diterjemahkan, diproses tanpa terjemahan ({e})")
+            hasil.append((nama, teks))
+    return hasil, asli
+
+
+def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
     docs, log = bangun_korpus(files, satu_baris=False)
     if len(docs) < 2:
         ss.pesan = ("error", "Butuh minimal dua dokumen yang bisa dibaca. " + " ".join(log))
         return
+    asli = {}
+    if terjemahkan:
+        with st.spinner("Mendeteksi bahasa dan menerjemahkan dokumen berbahasa Inggris..."):
+            docs, asli = terjemahkan_dokumen(docs, log)
     with st.spinner("Memeriksa kemiripan dokumen..."):
         analisis(tuple(docs))
     ss.riwayat.insert(
@@ -359,13 +391,15 @@ def jalankan_cek(files: list, judul: str):
             "judul": judul.strip(),
             "waktu": datetime.now(WIB).strftime("%d/%m/%Y; %H:%M"),
             "docs": tuple(docs),
+            "teks_asli": asli,  # nama dokumen -> teks bahasa Inggris sebelum diterjemahkan
         },
     )
     ss.kunci_upload += 1
+    info_terjemahan = f" {len(asli)} dokumen berbahasa Inggris diterjemahkan ke Indonesia." if asli else ""
     if log:
-        ss.pesan = ("warning", f"{len(docs)} dokumen diperiksa. Dilewati: " + "; ".join(log))
+        ss.pesan = ("warning", f"{len(docs)} dokumen diperiksa.{info_terjemahan} Catatan: " + "; ".join(log))
     else:
-        ss.pesan = ("success", f"{len(docs)} dokumen selesai diperiksa. Hasil ada di tabel di bawah.")
+        ss.pesan = ("success", f"{len(docs)} dokumen selesai diperiksa.{info_terjemahan} Hasil ada di tabel di bawah.")
 
 
 # ================================================================ komponen
@@ -446,18 +480,24 @@ def halaman_cek():
                 "Judul Submisi", key=f"judul_{ss.kunci_upload}", label_visibility="collapsed",
                 placeholder="Jika kosong maka mengikuti judul dokumen uji",
             )
+            terjemahkan = st.toggle(
+                "Terjemahkan dokumen berbahasa Inggris ke Indonesia", key=f"terjemah_{ss.kunci_upload}",
+                help="Bahasa setiap dokumen dideteksi otomatis. Dokumen berbahasa Inggris diterjemahkan ke "
+                "Indonesia sebelum preprocessing, agar bisa dibandingkan dengan dokumen berbahasa Indonesia. "
+                "Teks dokumen dikirim ke layanan terjemahan pihak ketiga (Google Translate, cadangan MyMemory).",
+            )
             a, b = st.columns([1.7, 1], vertical_alignment="center")
             a.html('<div class="catatan-kecil">Pastikan minimal dua file telah dipilih sebelum melanjutkan.</div>')
             if b.button("Cek Plagiasi  →", type="primary", key="btn_cek", width="stretch"):
                 if not files or len(files) < 2:
                     ss.pesan = ("error", "Pilih minimal dua dokumen terlebih dahulu.")
                 else:
-                    jalankan_cek([(f.name, f.getvalue()) for f in files], judul)
+                    jalankan_cek([(f.name, f.getvalue()) for f in files], judul, terjemahkan)
                 st.rerun()
-            tombol = [(lbl, sorted(f.glob("*.txt")), jdl) for lbl, f, jdl in CONTOH if f.exists()]
-            for kol, (lbl, berkas, jdl) in zip(st.columns(len(tombol) or 1), tombol):
+            tombol = [(lbl, sorted(f.glob("*.txt")), jdl, tr) for lbl, f, jdl, tr in CONTOH if f.exists()]
+            for kol, (lbl, berkas, jdl, tr) in zip(st.columns(len(tombol) or 1), tombol):
                 if berkas and kol.button(lbl, type="tertiary", key=f"btn_contoh_{jdl}"):
-                    jalankan_cek([(p.name, p.read_bytes()) for p in berkas], jdl)
+                    jalankan_cek([(p.name, p.read_bytes()) for p in berkas], jdl, tr)
                     st.rerun()
             if ss.pesan:
                 jenis, isi = ss.pesan
@@ -480,19 +520,24 @@ def halaman_cek():
     kaki_halaman()
 
 
+def tombol_mode() -> bool:
+    """Tombol Simple/Detailed. Dipakai di Tabel Hasil Pengecekan dan halaman Lihat Hasil;
+    pilihan disimpan di ss.mode_simpan agar tetap sama saat pindah halaman. True = Detailed."""
+    simpan = ss.get("mode_simpan") if ss.get("mode_simpan") in ("Simple", "Detailed") else "Simple"
+    st.segmented_control(
+        "Mode tampilan", ["Simple", "Detailed"], default=simpan, key="mode_tabel",
+        label_visibility="collapsed", on_change=lambda: ss.update(mode_simpan=ss.mode_tabel or "Simple"),
+    )
+    return ss.get("mode_simpan") == "Detailed"
+
+
 def tabel_hasil():
     jumlah = sum(len(b["docs"]) for b in ss.riwayat)
     with st.container(key="card_tabel"):
         kepala_tabel = st.container(key="kepala_tabel")
         kiri, kanan = kepala_tabel.columns(2, vertical_alignment="top")
         with kanan:
-            # mode disimpan di ss.mode_simpan agar tetap terpilih setelah pindah halaman
-            st.segmented_control(
-                "Mode tampilan", ["Simple", "Detailed"], default=ss.get("mode_simpan") if ss.get("mode_simpan") in ("Simple", "Detailed") else "Simple",
-                key="mode_tabel", label_visibility="collapsed",
-                on_change=lambda: ss.update(mode_simpan=ss.mode_tabel or "Simple"),
-            )
-        dev = ss.get("mode_simpan") == "Detailed"
+            dev = tombol_mode()
         keterangan = (
             "Skor Jaccard, Cosine, dan Euclidean adalah nilai tertinggi dokumen tersebut terhadap dokumen lain "
             "dalam satu pengecekan. Angka kecil di bawah skor adalah waktu komputasi algoritma tersebut "
@@ -520,6 +565,8 @@ def tabel_hasil():
                 with st.container(key=f"row_{batch['id']}_{ix}"):
                     c = st.columns(kolom, vertical_alignment="center")
                     sub = f"Submisi: {esc(batch['judul'])}" if batch["judul"] else esc(hx["nama"])
+                    if hx["nama"] in batch.get("teks_asli", {}):
+                        sub += " &bull; diterjemahkan EN &rarr; ID"
                     c[0].html(
                         f'<div class="sel-judul"><div class="ikon">{IKON_DOK}</div>'
                         f'<div><b>{esc(judul_dokumen(hx["nama"]))}</b><small>{sub}</small></div></div>'
@@ -560,13 +607,16 @@ def info_dokumen(hy: dict) -> str:
     )
 
 
-def tampil_pembanding(hy: dict, nomor: int):
-    """Satu tab: pratinjau dokumen (kiri) dan rincian bagian cocok dengan dokumen lain (kanan)."""
+def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None):
+    """Satu tab: pratinjau dokumen (kiri) dan rincian bagian cocok dengan dokumen lain (kanan).
+    teks_asli diisi jika dokumen ini diterjemahkan dari bahasa Inggris."""
     awalan = f"d{nomor}-"
     segmen_y = hy["segmen"]
     total_y = len(hy["words"])
     lvl_y, label_y, _ = tingkat(hy["similarity"])
     badge = f'<span class="badge badge-{lvl_y}">{label_y}</span>'
+    if teks_asli:
+        badge += '<span class="badge badge-terjemahan">Diterjemahkan EN &rarr; ID</span>'
     kiri, kanan = st.columns([1.12, 0.88], gap="medium")
     kiri.html(
         f'<div class="kartu isi"><div class="kepala"><div><b>Pratinjau Dokumen Pembanding &mdash; '
@@ -578,6 +628,9 @@ def tampil_pembanding(hy: dict, nomor: int):
     kartu = "".join(
         kartu_segmen(s, awalan_id=awalan) for s in sorted(segmen_y, key=lambda s: (-s["kata"], s["no"]))
     )
+    if teks_asli:
+        with kiri.expander("Teks asli (bahasa Inggris, sebelum diterjemahkan)"):
+            st.write(teks_asli)
     kanan.html(
         f'<div class="kartu isi"><div class="kepala"><div><b>Rincian Bagian Cocok</b>'
         f"<small>{info_dokumen(hy)}</small></div></div><div class=\"gulir\">"
@@ -659,19 +712,36 @@ def halaman_detail():
         "</div></div></div>"
     )
 
-    baris_skor = "".join(
-        f'<tr><td>{chip(indeks[r["nama"]] + 1)}{esc(r["nama"])}</td>'
-        f'<td class="n">{r["sama"]} / {r["gabungan"]}</td><td class="n">{r["jaccard"]:.2f}%</td></tr>'
-        for r in skor
-    )
-    st.html(
-        f'<div class="kartu tipis">{html_legenda}<div class="hint" style="margin-top:6px">'
-        "Warna highlight mengikuti dokumen sumber utama; angka menunjukkan semua dokumen yang cocok "
-        "dengan bagian tersebut.</div>"
-        f'<div class="subjudul" style="margin-top:16px">SKOR {esc(hx["nama"]).upper()} TERHADAP DOKUMEN LAIN</div>'
-        '<table class="skor-tabel"><tr><th>Dokumen pembanding</th><th style="text-align:right">Sama / Gabungan</th>'
-        f'<th style="text-align:right">Jaccard</th></tr>{baris_skor}</table></div>'
-    )
+    with st.container(key="card_skor"):
+        st.html(
+            f"{html_legenda}<div class=\"hint\" style=\"margin-top:6px\">"
+            "Warna highlight mengikuti dokumen sumber utama; angka menunjukkan semua dokumen yang cocok "
+            "dengan bagian tersebut.</div>"
+        )
+        kiri, kanan = st.container(key="kepala_skor").columns(2, vertical_alignment="center")
+        kiri.html(f'<div class="subjudul" style="margin:0">SKOR {esc(hx["nama"]).upper()} TERHADAP DOKUMEN LAIN</div>')
+        with kanan:
+            dev = tombol_mode()
+        metrik = ("jaccard", "cosine", "euclidean") if dev else ("jaccard",)
+
+        def sel(r: dict, m: str) -> str:
+            waktu = f'<small>{waktu_teks(1000 * r["waktu"][m])}</small>' if dev else ""
+            return f'<td class="n">{r[m]:.2f}%{waktu}</td>'
+
+        baris_skor = "".join(
+            f'<tr><td>{chip(indeks[r["nama"]] + 1)}{esc(r["nama"])}</td>'
+            f'<td class="n">{r["sama"]} / {r["gabungan"]}</td>{"".join(sel(r, m) for m in metrik)}</tr>'
+            for r in skor
+        )
+        kepala = "".join(f'<th style="text-align:right">{m.capitalize()}</th>' for m in metrik)
+        keterangan = (
+            '<div class="hint" style="margin-top:8px">Angka kecil di bawah skor adalah waktu komputasi algoritma '
+            "tersebut (pencocokan Rabin-Karp + rumus) untuk pasangan dokumen itu.</div>" if dev else ""
+        )
+        st.html(
+            '<table class="skor-tabel"><tr><th>Dokumen pembanding</th><th style="text-align:right">Sama / Gabungan</th>'
+            f"{kepala}</tr>{baris_skor}</table>{keterangan}"
+        )
 
     st.html(
         '<div class="judul-bagian"><h3>Pratinjau Dokumen Pembanding</h3><p>Semua dokumen di dataset ditampilkan '
@@ -682,7 +752,7 @@ def halaman_detail():
     tabs = st.tabs(label_tab, default=label_tab[ss.pilihan[1]])
     for i, (tab, hy) in enumerate(zip(tabs, per_x)):
         with tab:
-            tampil_pembanding(hy, i + 1)
+            tampil_pembanding(hy, i + 1, batch.get("teks_asli", {}).get(hy["nama"]))
     st.html(
         '<div class="catatan"><b>Catatan Akademik: Persentase similarity menunjukkan kemiripan teks, bukan '
         "penentu plagiasi secara mutlak. Tinjau setiap segmen yang ditandai sebelum memberikan penilaian akhir.</b>"
@@ -707,6 +777,10 @@ def halaman_panduan():
         "<p>Cara memeriksa kemiripan dokumen dengan TimPa.</p>"
         "<h4>1. Unggah dataset</h4><p>Pilih minimal dua dokumen berformat PDF, TXT, atau DOCX. "
         "PDF hasil scan (gambar) tidak bisa dibaca karena tidak memiliki teks.</p>"
+        "<p>Aktifkan <b>Terjemahkan dokumen berbahasa Inggris ke Indonesia</b> jika dataset berisi dokumen "
+        "berbahasa Inggris. Bahasa setiap dokumen dideteksi otomatis, lalu dokumen berbahasa Inggris "
+        "diterjemahkan sebelum preprocessing. Teks dokumen dikirim ke layanan terjemahan pihak ketiga "
+        "(Google Translate, cadangan MyMemory).</p>"
         "<h4>2. Cek plagiasi</h4><p>Isi judul submisi bila perlu, lalu klik <b>Cek Plagiasi</b>. "
         "Setiap dokumen bergantian menjadi dokumen uji dan dibandingkan dengan semua dokumen lain.</p>"
         "<h4>3. Baca hasil</h4><p>Tabel hasil menampilkan satu baris per dokumen uji. Klik <b>Lihat Hasil</b> "
@@ -737,7 +811,7 @@ def halaman_tentang():
         ("Rafif Rizal Ali Ahmadi", "Ideasi, Implementasi Algoritma, Testing"),
         ("Aldi Nur Cholis", "Studi literatur, Analisis Kompleksitas"),
         ("Putri Aulia Rahmah", "Testing, Preprocessing"),
-        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployement, UI/UX, Design Prototype"),
+        ("Rakha Ariqah Wijaya", "Data Collectiong, Deployment, UI/UX, Design Prototype"),
     ]
     tim = "".join(f"<div><b>{esc(n)}</b><span>{esc(p)}</span></div>" for n, p in anggota)
     st.html(
