@@ -12,12 +12,18 @@ from core.merge import bangun_korpus
 from core.ngram import buat_ngram
 from core.preprocess import PreprosesingTeks
 from core.rolling_hash import BASIS, MODULUS, buat_fingerprint
-from core.segmen import sumber_teratas, susun_segmen
+from core.segmen import sumber_teratas, susun_segmen, tingkat_sorot
 from core.translate import deteksi_bahasa, terjemahkan_teks
 
 # Parameter algoritma dan pengaturan aplikasi
 N_GRAM = 2
 METRIK = ("jaccard", "cosine", "euclidean")
+# Arti kepekatan highlight untuk setiap algoritma
+ARTI_SOROT = {
+    "jaccard": "Jaccard hanya melihat apakah frasa ada di kedua dokumen, jadi semua highlight sama pekat.",
+    "cosine": "Cosine mengalikan jumlah kemunculan frasa di kedua dokumen. Makin pekat = frasa makin sering berulang.",
+    "euclidean": "Euclidean melihat selisih frekuensi frasa. Makin pekat = porsi frasa di kedua dokumen makin mirip.",
+}
 WIB = timezone(timedelta(hours=7))
 # Dokumen contoh: (label tombol, folder, judul submisi, terjemahkan)
 CONTOH = [
@@ -41,21 +47,19 @@ def ambil_preprocessor() -> PreprosesingTeks:
 
 def susun_hasil(ix: int, nama: list, teks: list, pres: list, fps: list, hasil: dict) -> dict:
     # Skor dokumen ini terhadap setiap dokumen lain, diurutkan dari Jaccard tertinggi
-    skor = []
+    skor, cocok = [], []
     for iy in range(len(nama)):
         if iy == ix:
             continue
         r = ambil_pasangan(hasil, ix, iy)
         skor.append({k: r[k] for k in (*METRIK, "sama", "gabungan", "waktu")} | {"nama": nama[iy]})
+        cocok.append((fps[iy], r["idx_x"]))
     skor.sort(key=lambda r: -r["jaccard"])
 
     # Bagian teks yang cocok dan dokumen sumbernya
     segmen = susun_segmen(ix, nama, teks, pres, fps)
-    jaccard_ke = {r["nama"]: r["jaccard"] for r in skor}
-    sumber = [
-        a | {"nama": nama[a["y"]], "jaccard": jaccard_ke[nama[a["y"]]]} for a in sumber_teratas(segmen)
-    ]
-    sumber.sort(key=lambda a: (-a["jaccard"], a["y"]))
+    skor_ke = {r["nama"]: {m: r[m] for m in METRIK} for r in skor}
+    sumber = [a | {"nama": nama[a["y"]]} | skor_ke[nama[a["y"]]] for a in sumber_teratas(segmen)]
 
     return {
         "nama": nama[ix],
@@ -64,6 +68,7 @@ def susun_hasil(ix: int, nama: list, teks: list, pres: list, fps: list, hasil: d
         "skor": skor,
         "segmen": segmen,
         "sumber": sumber,
+        "sorot": tingkat_sorot(len(pres[ix]["words"]), fps[ix], cocok),
         "kata_cocok": sum(s["kata"] for s in segmen),
         # Skor tertinggi dan total waktu komputasi tiap algoritma
         "similarity": max((r["jaccard"] for r in skor), default=0.0),
@@ -623,15 +628,30 @@ def kartu_pembanding(hy: dict) -> str:
     )
 
 
-def info_dokumen(hy: dict) -> str:
-    terdekat = f' dengan {esc(hy["skor"][0]["nama"])}' if hy["skor"] else ""
+def info_dokumen(hy: dict, metrik: str = "jaccard") -> str:
+    # Skor tertinggi menurut metrik yang dipilih dan jumlah kata yang ditandai
+    teratas = max(hy["skor"], key=lambda r: r[metrik])
     return (
-        f'Jaccard similarity tertinggi {hy["similarity"]:.2f}%{terdekat} &bull; '
+        f'{metrik.capitalize()} similarity tertinggi {teratas[metrik]:.2f}% dengan {esc(teratas["nama"])} &bull; '
         f'{angka(hy["kata_cocok"])} dari {angka(len(hy["words"]))} kata ditandai'
     )
 
 
-def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None):
+def pilih_sorot() -> str:
+    # Pilihan algoritma untuk highlight di pratinjau dokumen
+    label = {m.capitalize(): m for m in METRIK}
+    pilihan = st.segmented_control(
+        "Highlight berdasarkan", list(label), default="Jaccard", key="metrik_sorot",
+    )
+    metrik = label.get(pilihan, "jaccard")
+    st.html(
+        f'<div class="hint">{ARTI_SOROT[metrik]} Kata yang ditandai sama di ketiga algoritma, '
+        "karena semuanya memakai hasil pencocokan Rabin-Karp yang sama.</div>"
+    )
+    return metrik
+
+
+def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None, metrik: str = "jaccard"):
     # Isi satu tab: pratinjau dokumen di kiri, rincian bagian cocok di kanan
     awalan = f"d{nomor}-"
     segmen_y = hy["segmen"]
@@ -644,9 +664,10 @@ def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None):
     kiri.html(
         f'<div class="kartu isi"><div class="kepala"><div><b>Pratinjau Dokumen Pembanding &mdash; '
         f'{esc(hy["nama"])}</b> {badge}'
-        "<small>Warna dan angka = dokumen yang cocok. Klik teks yang ditandai untuk melihat rinciannya.</small></div>"
+        f"<small>Highlight {metrik.capitalize()}. Warna dan angka = dokumen yang cocok. Klik teks yang ditandai untuk melihat rinciannya.</small></div>"
         f'<span class="kanan">{angka(total_y)} kata</span></div>'
-        f'<div class="gulir">{render_dokumen(hy["teks"], hy["words"], segmen_y, awalan_id=awalan)}</div></div>'
+        f'<div class="gulir">{render_dokumen(hy["teks"], hy["words"], segmen_y, awalan_id=awalan, tingkat=hy["sorot"][metrik])}'
+        "</div></div>"
     )
     kartu = "".join(
         kartu_segmen(s, awalan_id=awalan) for s in sorted(segmen_y, key=lambda s: (-s["kata"], s["no"]))
@@ -656,11 +677,11 @@ def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None):
             st.write(teks_asli)
     kanan.html(
         f'<div class="kartu isi"><div class="kepala"><div><b>Rincian Bagian Cocok</b>'
-        f"<small>{info_dokumen(hy)}</small></div></div><div class=\"gulir\">"
+        f"<small>{info_dokumen(hy, metrik)}</small></div></div><div class=\"gulir\">"
         f'<div class="subjudul">SUMBER TERINDIKASI PLAGIAT ({len(hy["sumber"])})</div>'
         '<div class="hint">Semua dokumen yang memiliki bagian cocok dengan dokumen ini, '
-        "diurutkan dari Jaccard similarity tertinggi.</div>"
-        f"{daftar_sumber(hy['sumber'])}"
+        f"diurutkan dari {metrik.capitalize()} similarity tertinggi.</div>"
+        f"{daftar_sumber(hy['sumber'], metrik)}"
         f'<div class="subjudul" style="margin-top:20px">BAGIAN COCOK ({len(segmen_y)})</div>'
         f'{kartu or "<p class=hint>Tidak ada bagian yang cocok dengan dokumen lain.</p>"}</div></div>'
     )
@@ -745,7 +766,7 @@ def halaman_detail():
         kiri.html(f'<div class="subjudul" style="margin:0">SKOR {esc(hx["nama"]).upper()} TERHADAP DOKUMEN LAIN</div>')
         with kanan:
             dev = tombol_mode()
-        metrik = METRIK if dev else METRIK[:1]
+        kolom_skor = METRIK if dev else METRIK[:1]
 
         def sel(r: dict, m: str) -> str:
             waktu = f'<small>{waktu_teks(1000 * r["waktu"][m])}</small>' if dev else ""
@@ -753,10 +774,10 @@ def halaman_detail():
 
         baris_skor = "".join(
             f'<tr><td>{chip(indeks[r["nama"]] + 1)}{esc(r["nama"])}</td>'
-            f'<td class="n">{r["sama"]} / {r["gabungan"]}</td>{"".join(sel(r, m) for m in metrik)}</tr>'
+            f'<td class="n">{r["sama"]} / {r["gabungan"]}</td>{"".join(sel(r, m) for m in kolom_skor)}</tr>'
             for r in skor
         )
-        kepala = "".join(f'<th style="text-align:right">{m.capitalize()}</th>' for m in metrik)
+        kepala = "".join(f'<th style="text-align:right">{m.capitalize()}</th>' for m in kolom_skor)
         keterangan = (
             '<div class="hint" style="margin-top:8px">Angka kecil di bawah skor adalah waktu komputasi algoritma '
             "tersebut (pencocokan Rabin-Karp + rumus) untuk pasangan dokumen itu.</div>" if dev else ""
@@ -771,11 +792,12 @@ def halaman_detail():
         "satu per tab. Setiap dokumen bergiliran dibandingkan dengan dokumen sisanya; bagian yang cocok "
         "ditandai dengan nomor dokumen sumbernya.</p></div>"
     )
+    metrik = pilih_sorot()
     label_tab = [f"{i + 1}. {p['nama']} · {p['similarity']:.1f}%" for i, p in enumerate(per_x)]
     tabs = st.tabs(label_tab, default=label_tab[ss.pilihan[1]])
     for i, (tab, hy) in enumerate(zip(tabs, per_x)):
         with tab:
-            tampil_pembanding(hy, i + 1, batch.get("teks_asli", {}).get(hy["nama"]))
+            tampil_pembanding(hy, i + 1, batch.get("teks_asli", {}).get(hy["nama"]), metrik)
     st.html(
         '<div class="catatan"><b>Catatan Akademik: Persentase similarity menunjukkan kemiripan teks, bukan '
         "penentu plagiasi secara mutlak. Tinjau setiap segmen yang ditandai sebelum memberikan penilaian akhir.</b>"

@@ -10,14 +10,14 @@ def jaccard(n_sama: int, n_a: int, n_b: int) -> float:
     return 100 * n_sama / gabungan if gabungan else 0.0
 
 
-def _panjang(freq: Counter) -> float:
+def panjang_vektor(freq: Counter) -> float:
     # Panjang (magnitudo) vektor frekuensi
     return math.sqrt(sum(v * v for v in freq.values()))
 
 
 def cosine(freq_a: Counter, freq_b: Counter, hash_sama: Iterable[int]) -> float:
     # Σ(Ai·Bi) / (‖A‖·‖B‖) pada vektor frekuensi fingerprint
-    mag = _panjang(freq_a) * _panjang(freq_b)
+    mag = panjang_vektor(freq_a) * panjang_vektor(freq_b)
     if not mag:
         return 0.0
     return 100 * sum(freq_a[h] * freq_b[h] for h in hash_sama) / mag
@@ -25,7 +25,7 @@ def cosine(freq_a: Counter, freq_b: Counter, hash_sama: Iterable[int]) -> float:
 
 def euclidean(freq_a: Counter, freq_b: Counter, hash_sama: Iterable[int]) -> float:
     # Jarak d antara vektor frekuensi ternormalisasi, diubah menjadi (1 - d/√2) x 100%
-    pa, pb = _panjang(freq_a), _panjang(freq_b)
+    pa, pb = panjang_vektor(freq_a), panjang_vektor(freq_b)
     if not pa or not pb:
         return 0.0
     sama = set(hash_sama)

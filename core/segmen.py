@@ -1,5 +1,7 @@
 """Penyusunan bagian teks yang cocok (segmen) sebagai dasar highlight."""
-from typing import List
+from typing import Dict, List
+
+from .similarity import panjang_vektor
 
 
 def deret_cocok(fp_x: dict, fp_y: dict) -> List[tuple]:
@@ -87,3 +89,39 @@ def sumber_teratas(segmen: List[dict]) -> List[dict]:
             per_sumber.setdefault(k["y"], set()).update(range(k["x_lo"], k["x_hi"] + 1))
     hasil = [{"y": y, "nomor": y + 1, "kata": len(kata)} for y, kata in per_sumber.items()]
     return sorted(hasil, key=lambda a: (-a["kata"], a["y"]))
+
+
+def _tingkat_cosine(a: int, b: int) -> int:
+    # Suku rumus Cosine: a x b, makin besar jika n-gram berulang di kedua dokumen
+    return 3 if a * b >= 4 else 2 if a * b >= 2 else 1
+
+
+def _tingkat_euclidean(a: float, b: float) -> int:
+    # Suku rumus Euclidean: selisih a dan b, makin dekat makin tinggi tingkatnya
+    rasio = min(a, b) / max(a, b)
+    return 3 if rasio >= 0.8 else 2 if rasio >= 0.5 else 1
+
+
+def tingkat_sorot(n_kata: int, fp_x: dict, cocok: List[tuple]) -> Dict[str, List[int]]:
+    # Kekuatan highlight setiap kata menurut tiap algoritma: 0 (tidak cocok) sampai 3.
+    # cocok: [(fingerprint dokumen lain, posisi n-gram X yang cocok)]
+    tingkat = {m: [0] * n_kata for m in ("jaccard", "cosine", "euclidean")}
+    freq_x = fp_x["fingerprint"]
+    panjang_x = panjang_vektor(freq_x)
+    for fp_y, posisi in cocok:
+        freq_y = fp_y["fingerprint"]
+        panjang_y = panjang_vektor(freq_y)
+        for i in posisi:
+            h = fp_x["ngrams"][i]["hash"]
+            a, b = freq_x[h], freq_y[h]
+            nilai = {
+                "jaccard": 2,  # hanya ada atau tidak ada, jadi semua sama kuat
+                "cosine": _tingkat_cosine(a, b),
+                "euclidean": _tingkat_euclidean(a / panjang_x, b / panjang_y),
+            }
+            # Satu kata bisa tercakup beberapa n-gram, ambil tingkat tertinggi
+            lo, hi = _rentang_kata(fp_x, i, i)
+            for m, t in nilai.items():
+                for w in range(lo, hi + 1):
+                    tingkat[m][w] = max(tingkat[m][w], t)
+    return tingkat
