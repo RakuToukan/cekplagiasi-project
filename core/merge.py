@@ -1,7 +1,4 @@
-"""FR-3 dan FR-4: menggabungkan n dokumen menjadi satu korpus, satu dokumen per baris.
-
-Format setiap baris korpus: <nama_file>\t<teks satu baris>\n
-"""
+"""Penggabungan dokumen menjadi korpus, satu dokumen per baris: <nama><TAB><teks>."""
 import re
 from typing import List, Tuple
 
@@ -11,22 +8,19 @@ Dokumen = Tuple[str, str]  # (nama, teks)
 
 
 def ratakan(teks: str) -> str:
-    """Ganti semua enter, tab, dan spasi ganda menjadi satu spasi."""
+    # Jadikan teks satu baris: enter, tab, dan spasi ganda menjadi satu spasi
     return re.sub(r"\s+", " ", teks).strip()
 
 
 def rapikan(teks: str) -> str:
-    """Rapikan spasi tetapi pertahankan batas paragraf (baris kosong) untuk tampilan.
-
-    Hasil preprocessing teks ini sama dengan hasil `ratakan`, karena tokenisasi
-    tidak bergantung pada jenis spasi.
-    """
+    # Rapikan spasi, batas paragraf tetap dipertahankan untuk pratinjau
     teks = teks.replace("\r\n", "\n").replace("\r", "\n")
     paragraf = (ratakan(p) for p in re.split(r"\n\s*\n", teks))
     return "\n\n".join(p for p in paragraf if p)
 
 
 def _nama_unik(nama: str, terpakai: set) -> str:
+    # Nama kembar diberi akhiran (2), (3), dan seterusnya
     nama = ratakan(nama) or "tanpa_nama"
     if nama not in terpakai:
         return nama
@@ -39,11 +33,8 @@ def _nama_unik(nama: str, terpakai: set) -> str:
 def bangun_korpus(
     files: List[Tuple[str, bytes]], satu_baris: bool = True
 ) -> Tuple[List[Dokumen], List[str]]:
-    """Ekstrak setiap file. Mengembalikan (dokumen valid, log file yang dilewati).
-
-    satu_baris=True : teks diratakan menjadi satu baris (format korpus).
-    satu_baris=False: batas paragraf dipertahankan untuk pratinjau dokumen.
-    """
+    # Ekstrak semua file, hasilnya (dokumen valid, catatan file yang dilewati).
+    # satu_baris=True untuk format korpus, False untuk pratinjau dokumen.
     dokumen: List[Dokumen] = []
     log: List[str] = []
     terpakai: set = set()
@@ -51,7 +42,7 @@ def bangun_korpus(
     for nama, data in sorted(files, key=lambda f: f[0].lower()):
         try:
             teks = olah(ekstrak_teks(nama, data))
-        except Exception as e:  # file rusak, terenkripsi, format salah
+        except Exception as e:
             log.append(f"{nama}: gagal dibaca ({e})")
             continue
         if not teks:
@@ -64,10 +55,12 @@ def bangun_korpus(
 
 
 def korpus_ke_teks(dokumen: List[Dokumen]) -> str:
+    # Tulis dokumen ke format korpus
     return "".join(f"{nama}\t{ratakan(teks)}\n" for nama, teks in dokumen)
 
 
 def baca_korpus(isi: str) -> Tuple[List[Dokumen], List[str]]:
+    # Baca korpus kembali menjadi daftar dokumen, baris tidak valid dilewati
     dokumen: List[Dokumen] = []
     log: List[str] = []
     terpakai: set = set()

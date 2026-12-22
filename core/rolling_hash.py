@@ -1,26 +1,24 @@
-"""FR-7: Rolling Hash dan fingerprint dokumen.
+"""Hash polinomial n-gram dan pembentukan fingerprint dokumen.
 
 H = (c1*b^(k-1) + c2*b^(k-2) + ... + ck) mod q
-
-Dihitung dengan metode Horner (h = h*b + c), hasilnya sama persis dengan
-`hitung_rolling_hash` di notebook, tetapi tanpa menghitung pangkat b dari awal
-untuk setiap karakter.
 """
 from collections import Counter
 from typing import Dict, List
 
-MOD_NOTEBOOK = 10**9
+BASIS = 3
+MODULUS = 10**9
 
 
-def hitung_rolling_hash(teks: str, b: int = 3, mod: int = MOD_NOTEBOOK) -> int:
+def hitung_rolling_hash(teks: str, b: int = BASIS, mod: int = MODULUS) -> int:
+    # Metode Horner: h = h*b + c, tanpa menghitung pangkat b
     h = 0
     for ch in teks:
         h = (h * b + ord(ch)) % mod
     return h
 
 
-def rincian_hash(teks: str, b: int = 3, mod: int = MOD_NOTEBOOK) -> List[dict]:
-    """Langkah perhitungan per karakter, untuk tampilan demo."""
+def rincian_hash(teks: str, b: int = BASIS, mod: int = MODULUS) -> List[dict]:
+    # Langkah perhitungan hash per karakter
     k = len(teks)
     baris = []
     h = 0
@@ -38,11 +36,10 @@ def rincian_hash(teks: str, b: int = 3, mod: int = MOD_NOTEBOOK) -> List[dict]:
     return baris
 
 
-def buat_fingerprint(ngrams: List[dict], b: int = 3, mod: int = MOD_NOTEBOOK) -> dict:
-    """ngrams     : n-gram dengan tambahan key "hash"
-    fingerprint: Counter {hash: frekuensi}
-    hash_index : {hash: [posisi di ngrams]}
-    """
+def buat_fingerprint(ngrams: List[dict], b: int = BASIS, mod: int = MODULUS) -> dict:
+    # ngrams      : n-gram beserta nilai hash-nya
+    # fingerprint : {hash: frekuensi}, dipakai rumus kemiripan
+    # hash_index  : {hash: [posisi n-gram]}, dipakai pencocokan
     hasil = []
     hash_index: Dict[int, List[int]] = {}
     for pos, ng in enumerate(ngrams):
@@ -51,6 +48,6 @@ def buat_fingerprint(ngrams: List[dict], b: int = 3, mod: int = MOD_NOTEBOOK) ->
         hash_index.setdefault(h, []).append(pos)
     return {
         "ngrams": hasil,
-        "fingerprint": Counter({h: len(p) for h, p in hash_index.items()}),
+        "fingerprint": Counter({h: len(posisi) for h, posisi in hash_index.items()}),
         "hash_index": hash_index,
     }

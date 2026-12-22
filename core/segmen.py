@@ -1,22 +1,19 @@
-"""Menyusun bagian cocok (segmen) sebuah dokumen terhadap dokumen lain di dataset.
-
-1. Untuk setiap dokumen lain Y, cari deretan n-gram berurutan yang cocok di X dan Y
-   (diagonal). Kecocokan dicari lewat hash Rabin-Karp lalu diverifikasi string-nya.
-2. Setiap deretan dipetakan ke rentang kata asli di X dan di Y.
-3. Rentang di X yang tumpang tindih atau bersebelahan digabung menjadi satu segmen.
-   Sumber utama segmen = deretan terpanjang di dalamnya.
-"""
+"""Penyusunan bagian teks yang cocok (segmen) sebagai dasar highlight."""
 from typing import List
 
 
 def deret_cocok(fp_x: dict, fp_y: dict) -> List[tuple]:
-    """Deretan n-gram berurutan yang cocok: (i_awal, i_akhir, j_awal, j_akhir)."""
+    # Cari deretan n-gram cocok yang berurutan di X dan Y.
+    # Hasil: (awal di X, akhir di X, awal di Y, akhir di Y)
     panjang = {}
     for i, ng in enumerate(fp_x["ngrams"]):
         for j in fp_y["hash_index"].get(ng["hash"], ()):
             if fp_y["ngrams"][j]["gram"] != ng["gram"]:
-                continue  # spurious hit: hash sama, string beda
+                continue
+            # Sambung deretan jika n-gram sebelumnya di kedua dokumen juga cocok
             panjang[(i, j)] = panjang.get((i - 1, j - 1), 0) + 1
+
+    # Ambil hanya deretan yang tidak bisa diperpanjang lagi
     return [
         (i - n + 1, i, j - n + 1, j)
         for (i, j), n in panjang.items()
@@ -25,15 +22,19 @@ def deret_cocok(fp_x: dict, fp_y: dict) -> List[tuple]:
 
 
 def _rentang_kata(fp: dict, awal: int, akhir: int) -> tuple:
+    # Rentang indeks kata asli dari deretan n-gram
     return min(fp["ngrams"][awal]["orig_idx"]), max(fp["ngrams"][akhir]["orig_idx"])
 
 
 def _potong(teks: str, words: list, lo: int, hi: int) -> str:
+    # Potongan teks asli dari kata ke-lo sampai kata ke-hi
     return teks[words[lo]["start"] : words[hi]["end"]]
 
 
 def susun_segmen(ix: int, nama: list, teks: list, pres: list, fps: list) -> List[dict]:
     words_x = pres[ix]["words"]
+
+    # Kumpulkan deretan cocok dokumen ix terhadap semua dokumen lain
     kandidat = []
     for iy in range(len(fps)):
         if iy == ix:
@@ -45,6 +46,7 @@ def susun_segmen(ix: int, nama: list, teks: list, pres: list, fps: list) -> List
                 {"x_lo": x_lo, "x_hi": x_hi, "y": iy, "y_lo": y_lo, "y_hi": y_hi, "kata": x_hi - x_lo + 1}
             )
 
+    # Gabungkan rentang yang tumpang tindih atau bersebelahan
     kandidat.sort(key=lambda k: (k["x_lo"], -k["kata"]))
     gabung = []
     for k in kandidat:
@@ -54,6 +56,7 @@ def susun_segmen(ix: int, nama: list, teks: list, pres: list, fps: list) -> List
         else:
             gabung.append({"lo": k["x_lo"], "hi": k["x_hi"], "kandidat": [k]})
 
+    # Susun data segmen, sumber utama = deretan terpanjang
     segmen = []
     for no, g in enumerate(gabung, 1):
         utama = max(g["kandidat"], key=lambda k: k["kata"])
@@ -66,7 +69,7 @@ def susun_segmen(ix: int, nama: list, teks: list, pres: list, fps: list) -> List
                 "kata": g["hi"] - g["lo"] + 1,
                 "sumber": nama[utama["y"]],
                 "sumber_lain": sorted({nama[k["y"]] for k in g["kandidat"]} - {nama[utama["y"]]}),
-                # nomor dokumen sumber (urutan di dataset, mulai 1), sumber utama di depan
+                # Nomor dokumen sumber, sumber utama di depan
                 "nomor_dok": [utama["y"] + 1] + sorted({k["y"] + 1 for k in g["kandidat"]} - {utama["y"] + 1}),
                 "teks_x": _potong(teks[ix], words_x, g["lo"], g["hi"]),
                 "teks_sumber": _potong(teks[utama["y"]], words_y, utama["y_lo"], utama["y_hi"]),
@@ -77,10 +80,7 @@ def susun_segmen(ix: int, nama: list, teks: list, pres: list, fps: list) -> List
 
 
 def sumber_teratas(segmen: List[dict]) -> List[dict]:
-    """Semua dokumen sumber yang cocok dengan dokumen ini, beserta jumlah kata yang cocok.
-
-    Satu bagian bisa cocok dengan beberapa sumber sekaligus, jadi setiap sumber dihitung penuh.
-    """
+    # Jumlah kata yang cocok untuk setiap dokumen sumber
     per_sumber = {}
     for s in segmen:
         for k in s["kandidat"]:

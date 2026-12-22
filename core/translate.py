@@ -1,16 +1,4 @@
-"""Terjemahan dokumen bahasa Inggris ke bahasa Indonesia sebelum preprocessing.
-
-Diadaptasi dari `preprosesingteks.terjemahkan_teks` di notebook
-rabin_karp_similarity_translate.ipynb:
-1. Utama   : endpoint translate.googleapis.com (client=gtx), en -> id, potongan <= 1500 karakter.
-2. Cadangan: MyMemoryTranslator (deep-translator), en-GB -> id-ID, potongan <= 450 karakter.
-
-Tambahan untuk aplikasi:
-- Bahasa setiap dokumen dideteksi dulu (langdetect); hanya dokumen bahasa Inggris yang diterjemahkan.
-- Terjemahan dilakukan per paragraf agar batas paragraf tetap ada di pratinjau.
-
-Catatan: teks dokumen dikirim ke layanan terjemahan pihak ketiga (Google, MyMemory).
-"""
+"""Deteksi bahasa dan terjemahan dokumen Inggris ke Indonesia lewat layanan daring."""
 import html
 import re
 import time
@@ -18,11 +6,12 @@ from typing import Callable, Dict, List
 
 import requests
 
+# Simpan hasil terjemahan agar teks yang sama tidak dikirim ulang
 _cache: Dict[str, str] = {}
 
 
 def pecah_teks(teks: str, maks_karakter: int = 450) -> List[str]:
-    """Pecah teks per kalimat menjadi potongan <= maks_karakter (kalimat panjang dipecah per kata)."""
+    # Pecah teks per kalimat sesuai batas karakter layanan, kalimat panjang dipecah per kata
     potongan, sementara = [], ""
     for kalimat in re.split(r"(?<=[.!?])\s+", teks.strip()):
         if len(sementara) + len(kalimat) + 1 <= maks_karakter:
@@ -47,6 +36,7 @@ def pecah_teks(teks: str, maks_karakter: int = 450) -> List[str]:
 
 
 def _gtx(bagian: str) -> str:
+    # Layanan utama: Google Translate
     resp = requests.get(
         "https://translate.googleapis.com/translate_a/single",
         params={"client": "gtx", "sl": "en", "tl": "id", "dt": "t", "q": bagian},
@@ -57,12 +47,14 @@ def _gtx(bagian: str) -> str:
 
 
 def _mymemory(bagian: str) -> str:
+    # Layanan cadangan: MyMemory
     from deep_translator import MyMemoryTranslator
 
     return MyMemoryTranslator(source="en-GB", target="id-ID").translate(bagian)
 
 
 def _terjemahkan_paragraf(paragraf: str, penerjemah: Callable[[str], str], maks: int, jeda: float) -> str:
+    # Terjemahkan satu paragraf, potongan demi potongan dengan jeda
     hasil = []
     for bagian in pecah_teks(paragraf, maks_karakter=maks):
         hasil.append(penerjemah(bagian))
@@ -71,26 +63,25 @@ def _terjemahkan_paragraf(paragraf: str, penerjemah: Callable[[str], str], maks:
 
 
 def terjemahkan_teks(teks: str, percobaan: int = 3) -> str:
-    """Terjemahkan teks EN -> ID. Batas paragraf (baris kosong) dipertahankan.
-
-    Raise RuntimeError jika layanan utama dan cadangan gagal.
-    """
+    # Terjemahkan seluruh teks, batas paragraf dipertahankan
     if not teks.strip():
         return teks
     if teks in _cache:
         return _cache[teks]
     paragraf = [p for p in re.split(r"\n\s*\n", teks) if p.strip()]
 
+    # Coba layanan utama beberapa kali
     alasan = ""
     for percobaan_ke in range(1, percobaan + 1):
         try:
             hasil = "\n\n".join(_terjemahkan_paragraf(p, _gtx, 1500, 0.3) for p in paragraf)
             _cache[teks] = hasil
             return hasil
-        except Exception as e:  # jaringan, rate limit, format respons berubah
+        except Exception as e:
             alasan = f"GTX {type(e).__name__}: {e}"
             time.sleep(2 * percobaan_ke)
 
+    # Pakai layanan cadangan jika layanan utama gagal
     try:
         hasil = "\n\n".join(_terjemahkan_paragraf(p, _mymemory, 450, 0.5) for p in paragraf)
         _cache[teks] = hasil
@@ -102,11 +93,12 @@ def terjemahkan_teks(teks: str, percobaan: int = 3) -> str:
 
 
 def deteksi_bahasa(teks: str) -> str:
-    """Kode bahasa ISO 639-1 (mis. 'en', 'id'), atau 'tidak diketahui'."""
+    # Hasil berupa kode bahasa, misalnya "en" atau "id"
     try:
         from langdetect import DetectorFactory, detect
 
-        DetectorFactory.seed = 0  # hasil deteksi konsisten
+        # Seed tetap agar hasil deteksi konsisten
+        DetectorFactory.seed = 0
         return detect(teks[:5000])
     except Exception:
         return "tidak diketahui"

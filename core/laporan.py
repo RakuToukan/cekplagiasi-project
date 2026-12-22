@@ -1,8 +1,8 @@
-"""Potongan HTML untuk halaman rincian hasil dan laporan yang bisa diunduh."""
+"""Komponen HTML untuk halaman rincian hasil dan laporan unduhan."""
 import html
 from typing import List
 
-# Warna per nomor dokumen (berulang jika dokumen lebih dari 8): (warna tegas, warna lembut)
+# Warna tiap nomor dokumen: (warna tegas, warna lembut)
 PALET_DOK = [
     ("#c2185b", "#fce4ec"), ("#1f5fd1", "#e3ecfc"), ("#0b7a52", "#dcf3e9"), ("#7b3fe4", "#eee6fd"),
     ("#c2410c", "#fdebdd"), ("#0e7490", "#ddf3f7"), ("#9d2bb3", "#f6e3fa"), ("#4d5bd6", "#e7e9fb"),
@@ -10,13 +10,16 @@ PALET_DOK = [
 
 
 def warna_dok(nomor: int) -> tuple:
+    # Warna berulang jika dokumen lebih banyak dari palet
     return PALET_DOK[(nomor - 1) % len(PALET_DOK)]
 
 
 def chip(nomor: int) -> str:
-    """Penanda nomor dokumen, warnanya tetap per dokumen di seluruh halaman."""
+    # Kotak nomor dokumen berwarna
     return f'<span class="seg-num" style="background:{warna_dok(nomor)[0]}">{nomor}</span>'
 
+
+# Gaya pratinjau dokumen, kartu segmen, daftar sumber, dan legenda
 CSS_DOKUMEN = """
 .dok { white-space: pre-line; font-size: 15.5px; line-height: 1.95; color: #1f2d3a; }
 .seg-link, .seg-link:hover { color: inherit; text-decoration: none; }
@@ -55,12 +58,12 @@ def _esc(teks: str) -> str:
 
 
 def _nomor(s: dict) -> str:
-    """Penanda nomor dokumen sumber kecocokan (lihat legenda)."""
+    # Nomor semua dokumen sumber dari satu segmen
     return "".join(chip(n) for n in s.get("nomor_dok") or [s["no"]])
 
 
 def legenda(nama: List[str]) -> str:
-    """Legenda nomor dokumen (urutan di dataset, mulai 1)."""
+    # Keterangan nomor dan warna dokumen
     item = "".join(
         f'<span class="leg">{chip(i + 1)}{_esc(n)}</span>' for i, n in enumerate(nama)
     )
@@ -68,7 +71,7 @@ def legenda(nama: List[str]) -> str:
 
 
 def daftar_sumber(sumber: List[dict]) -> str:
-    """Daftar semua sumber yang cocok: nomor dokumen, nama, dan Jaccard similarity."""
+    # Daftar dokumen sumber beserta skor Jaccard
     if not sumber:
         return '<p class="hint">Tidak ada dokumen lain yang cocok.</p>'
     baris = []
@@ -84,7 +87,7 @@ def daftar_sumber(sumber: List[dict]) -> str:
 
 
 def render_dokumen(teks: str, words: list, segmen: List[dict], tautan: bool = True, awalan_id: str = "") -> str:
-    """Teks asli dengan highlight berwarna sesuai dokumen sumber utama, plus nomor semua sumbernya."""
+    # Teks asli dengan highlight, warnanya mengikuti dokumen sumber utama
     bagian = []
     pos = 0
     for s in sorted(segmen, key=lambda s: s["lo"]):
@@ -105,6 +108,7 @@ def render_dokumen(teks: str, words: list, segmen: List[dict], tautan: bool = Tr
 
 
 def kartu_segmen(s: dict, batas_kutipan: int = 420, awalan_id: str = "") -> str:
+    # Kartu satu bagian cocok beserta kutipan teks sumbernya
     kutipan = s["teks_sumber"]
     if len(kutipan) > batas_kutipan:
         kutipan = kutipan[:batas_kutipan].rsplit(" ", 1)[0] + " ..."
@@ -123,7 +127,7 @@ def kartu_segmen(s: dict, batas_kutipan: int = 420, awalan_id: str = "") -> str:
 def laporan_html(judul: str, meta: List[tuple], ringkasan: List[tuple], skor: List[dict],
                  dokumen_html: str, segmen: List[dict], pembanding_html: str = "",
                  legenda_html: str = "", sumber_html: str = "") -> str:
-    """Laporan mandiri untuk diunduh. Bisa dicetak ke PDF dari browser (Ctrl+P)."""
+    # Halaman laporan lengkap yang berdiri sendiri
     baris_meta = "".join(f"<tr><th>{_esc(k)}</th><td>{_esc(v)}</td></tr>" for k, v in meta + ringkasan)
     baris_skor = "".join(
         f"<tr><td>{_esc(r['nama'])}</td><td>{r['sama']} / {r['gabungan']}</td><td>{r['jaccard']:.2f}%</td></tr>"

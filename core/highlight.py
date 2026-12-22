@@ -1,13 +1,8 @@
-"""FR-14: highlight kosakata teridentifikasi plagiat pada teks asli.
-
-Setiap n-gram cocok dipetakan ke rentang kata asli, dari kata pertama sampai kata
-terakhir penyusunnya. Kata henti di antaranya ikut ter-highlight agar frasa
-terbaca utuh. Kata berurutan dengan warna sama digabung menjadi satu <mark>.
-"""
+"""Highlight n-gram yang cocok pada teks asli."""
 import html
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
-# Warna latar terang dengan teks gelap: terbaca di tema terang maupun gelap.
+# Warna highlight
 WARNA_INTENSITAS = ("#fff3b0", "#ffe066", "#ffc300")
 WARNA_SUMBER = (
     "#ffe066", "#a5d8ff", "#b2f2bb", "#ffc9c9",
@@ -15,11 +10,12 @@ WARNA_SUMBER = (
 )
 WARNA_LAINNYA = "#dee2e6"
 
-Label = Optional[Tuple[str, Set[str]]]  # (warna, isi tooltip) atau None
+# Label satu kata: (warna, isi tooltip), atau None jika tidak cocok
+Label = Optional[Tuple[str, Set[str]]]
 
 
 def cakupan_kata(n_kata: int, fp: dict, idx_ngram: Sequence[int]) -> List[Set[str]]:
-    """Untuk setiap kata asli: himpunan n-gram cocok yang menutupinya."""
+    # Himpunan n-gram cocok yang mencakup setiap kata asli
     cakupan: List[Set[str]] = [set() for _ in range(n_kata)]
     for i in idx_ngram:
         ng = fp["ngrams"][i]
@@ -29,6 +25,7 @@ def cakupan_kata(n_kata: int, fp: dict, idx_ngram: Sequence[int]) -> List[Set[st
 
 
 def label_pasangan(cakupan: List[Set[str]], intensitas: bool = False) -> List[Label]:
+    # Label highlight untuk satu pasangan dokumen
     label: List[Label] = []
     for grams in cakupan:
         if not grams:
@@ -42,8 +39,7 @@ def label_pasangan(cakupan: List[Set[str]], intensitas: bool = False) -> List[La
 def label_gabungan(
     cakupan_per_sumber: Dict[str, List[Set[str]]], skor: Dict[str, float]
 ) -> Tuple[List[Label], Dict[str, str]]:
-    """Highlight X terhadap semua pembanding. Satu kata yang cocok dengan beberapa
-    pembanding diberi warna pembanding dengan skor tertinggi."""
+    # Label highlight terhadap semua pembanding, warna mengikuti pembanding dengan skor tertinggi
     urutan = sorted(cakupan_per_sumber, key=lambda s: -skor[s])
     warna = {s: (WARNA_SUMBER[k] if k < len(WARNA_SUMBER) else WARNA_LAINNYA) for k, s in enumerate(urutan)}
     n_kata = len(next(iter(cakupan_per_sumber.values()), []))
@@ -55,6 +51,7 @@ def label_gabungan(
 
 
 def render(teks: str, words: List[dict], label: List[Label], tinggi: int = 420) -> str:
+    # Bungkus kata berurutan yang warnanya sama dalam satu tag <mark>
     bagian = []
     pos = 0
     i = 0
@@ -84,12 +81,14 @@ def render(teks: str, words: List[dict], label: List[Label], tinggi: int = 420) 
 
 
 def statistik(label: List[Label]) -> Tuple[int, int, float]:
+    # Jumlah kata ditandai, total kata, dan persentasenya
     total = len(label)
     tertandai = sum(1 for lb in label if lb is not None)
     return tertandai, total, (100 * tertandai / total if total else 0.0)
 
 
 def legenda(warna: Dict[str, str]) -> str:
+    # Keterangan warna tiap sumber
     item = "".join(
         f'<span style="display:inline-block;margin:0 12px 6px 0">'
         f'<span style="background:{w};display:inline-block;width:12px;height:12px;'
@@ -100,7 +99,7 @@ def legenda(warna: Dict[str, str]) -> str:
 
 
 def halaman_html(judul: str, isi: str) -> str:
-    """File HTML mandiri untuk diunduh dan dilampirkan di laporan."""
+    # Kerangka halaman HTML
     return f"""<!doctype html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

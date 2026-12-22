@@ -15,8 +15,8 @@ def test_rumus_jaccard():
     assert jaccard(0, 0, 0) == 0
 
 
-def test_hasil_sama_dengan_notebook(pre, contoh):
-    """Notebook: 294 dan 242 n-gram, irisan 72, Jaccard 15.52%."""
+def test_hasil_dokumen_acuan(pre, contoh):
+    # Nilai acuan: 294 dan 242 fingerprint, irisan 72, Jaccard 15.52%
     r = bandingkan_pasangan(fp_dari(pre, contoh[0]), fp_dari(pre, contoh[1]))
     assert (r["n_a"], r["n_b"], r["sama"], r["gabungan"]) == (294, 242, 72, 464)
     assert round(r["jaccard"], 2) == 15.52
@@ -64,7 +64,7 @@ def test_cosine_euclidean_identik_dan_berbeda(pre):
     assert r["cosine"] == 0 and r["euclidean"] == pytest.approx(0)
 
 
-def test_cosine_euclidean_contoh_notebook(pre, contoh):
+def test_cosine_euclidean_dokumen_acuan(pre, contoh):
     """Cosine pakai vektor frekuensi; Euclidean = 1 − ‖a/‖a‖ − b/‖b‖‖ / √2."""
     import math
 

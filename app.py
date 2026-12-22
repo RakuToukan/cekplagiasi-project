@@ -1,11 +1,4 @@
-"""TimPa (Teks Similarity Plagiasi): aplikasi Streamlit deteksi kemiripan dokumen.
-
-Backend: preprocessing Sastrawi, n-gram kata, Rolling Hash, pencocokan Rabin-Karp,
-lalu Jaccard Coefficient. Parameter backend tetap (n=2, b=3, q=10^9) dan
-tidak ditampilkan di UI.
-
-Jalankan: streamlit run app.py
-"""
+"""TimPa (Teks Similarity Plagiasi): aplikasi Streamlit deteksi kemiripan dokumen."""
 import html
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,18 +11,21 @@ from core.laporan import CSS_DOKUMEN, chip, daftar_sumber, kartu_segmen, laporan
 from core.merge import bangun_korpus
 from core.ngram import buat_ngram
 from core.preprocess import PreprosesingTeks
-from core.rolling_hash import MOD_NOTEBOOK, buat_fingerprint
+from core.rolling_hash import BASIS, MODULUS, buat_fingerprint
 from core.segmen import sumber_teratas, susun_segmen
 from core.translate import deteksi_bahasa, terjemahkan_teks
 
-N_GRAM, BASIS, MODULUS = 2, 3, MOD_NOTEBOOK
+# Parameter algoritma dan pengaturan aplikasi
+N_GRAM = 2
+METRIK = ("jaccard", "cosine", "euclidean")
 WIB = timezone(timedelta(hours=7))
-# (label tombol, folder, judul submisi, terjemahkan EN->ID)
+# Dokumen contoh: (label tombol, folder, judul submisi, terjemahkan)
 CONTOH = [
     ("Coba dokumen contoh", Path(__file__).parent / "sample_docs", "Dokumen contoh", False),
     ("Coba contoh semua plagiat (4 dokumen)", Path(__file__).parent / "sample_docs_plagiat", "Contoh semua plagiat", False),
     ("Coba contoh terjemahan (EN & ID)", Path(__file__).parent / "sample_docs_terjemahan", "Contoh terjemahan", True),
 ]
+# Lebar kolom tabel hasil
 KOLOM_DEV = [3.3, 2.0, 1.35, 1.35, 1.35, 1.4]
 KOLOM_USER = [4.2, 2.6, 2.6, 1.6]
 
@@ -43,52 +39,53 @@ def ambil_preprocessor() -> PreprosesingTeks:
     return PreprosesingTeks()
 
 
+def susun_hasil(ix: int, nama: list, teks: list, pres: list, fps: list, hasil: dict) -> dict:
+    # Skor dokumen ini terhadap setiap dokumen lain, diurutkan dari Jaccard tertinggi
+    skor = []
+    for iy in range(len(nama)):
+        if iy == ix:
+            continue
+        r = ambil_pasangan(hasil, ix, iy)
+        skor.append({k: r[k] for k in (*METRIK, "sama", "gabungan", "waktu")} | {"nama": nama[iy]})
+    skor.sort(key=lambda r: -r["jaccard"])
+
+    # Bagian teks yang cocok dan dokumen sumbernya
+    segmen = susun_segmen(ix, nama, teks, pres, fps)
+    jaccard_ke = {r["nama"]: r["jaccard"] for r in skor}
+    sumber = [
+        a | {"nama": nama[a["y"]], "jaccard": jaccard_ke[nama[a["y"]]]} for a in sumber_teratas(segmen)
+    ]
+    sumber.sort(key=lambda a: (-a["jaccard"], a["y"]))
+
+    return {
+        "nama": nama[ix],
+        "teks": teks[ix],
+        "words": pres[ix]["words"],
+        "skor": skor,
+        "segmen": segmen,
+        "sumber": sumber,
+        "kata_cocok": sum(s["kata"] for s in segmen),
+        # Skor tertinggi dan total waktu komputasi tiap algoritma
+        "similarity": max((r["jaccard"] for r in skor), default=0.0),
+        "cosine_max": max((r["cosine"] for r in skor), default=0.0),
+        "euclidean_max": max((r["euclidean"] for r in skor), default=0.0),
+        "waktu_ms": {m: 1000 * sum(r["waktu"][m] for r in skor) for m in METRIK},
+    }
+
+
 @st.cache_data(show_spinner=False, max_entries=32)
 def analisis(docs: tuple) -> list:
-    """Setiap dokumen bergantian menjadi dokumen uji X terhadap semua dokumen lain."""
     nama = [d[0] for d in docs]
     teks = [d[1] for d in docs]
+
+    # Preprocessing, n-gram, dan fingerprint setiap dokumen
     pre = ambil_preprocessor()
     pres = [pre.proses(t) for t in teks]
     fps = [buat_fingerprint(buat_ngram(p["tokens"], N_GRAM), BASIS, MODULUS) for p in pres]
-    hasil = bandingkan_semua(fps)
 
-    per_x = []
-    for ix in range(len(docs)):
-        skor = []
-        for iy in range(len(docs)):
-            if iy == ix:
-                continue
-            r = ambil_pasangan(hasil, ix, iy)
-            skor.append(
-                {k: r[k] for k in ("jaccard", "cosine", "euclidean", "sama", "gabungan", "waktu")} | {"nama": nama[iy]}
-            )
-        skor.sort(key=lambda r: -r["jaccard"])
-        segmen = susun_segmen(ix, nama, teks, pres, fps)
-        jaccard_ke = {r["nama"]: r["jaccard"] for r in skor}
-        sumber = sorted(
-            (a | {"nama": nama[a["y"]], "jaccard": jaccard_ke[nama[a["y"]]]} for a in sumber_teratas(segmen)),
-            key=lambda a: (-a["jaccard"], a["y"]),
-        )
-        per_x.append(
-            {
-                "nama": nama[ix],
-                "teks": teks[ix],
-                "words": pres[ix]["words"],
-                "skor": skor,
-                "segmen": segmen,
-                "sumber": sumber,
-                "similarity": skor[0]["jaccard"] if skor else 0.0,  # Jaccard tertinggi (mode Detailed)
-                # overall similarity ala Turnitin: kata yang cocok dengan sumber mana pun / total kata
-                "overall": 100 * sum(s["kata"] for s in segmen) / len(pres[ix]["words"]) if pres[ix]["words"] else 0.0,
-                "cosine_max": max((r["cosine"] for r in skor), default=0.0),
-                "euclidean_max": max((r["euclidean"] for r in skor), default=0.0),
-                # waktu komputasi per algoritma: Rabin-Karp + rumus, dijumlah atas semua dokumen lain
-                "waktu_ms": {m: 1000 * sum(r["waktu"][m] for r in skor) for m in ("jaccard", "cosine", "euclidean")},
-                "kata_cocok": sum(s["kata"] for s in segmen),
-            }
-        )
-    return per_x
+    # Bandingkan semua pasangan, lalu susun hasil per dokumen
+    hasil = bandingkan_semua(fps)
+    return [susun_hasil(ix, nama, teks, pres, fps, hasil) for ix in range(len(docs))]
 
 
 # ================================================================ util
@@ -101,8 +98,7 @@ def angka(n: int) -> str:
     return f"{n:,}".replace(",", ".")
 
 
-# Kategori skor similarity mengikuti standar warna Turnitin:
-# (batas atas, kelas warna, label, status, tindakan yang disarankan)
+# Kategori skor: (batas atas, kelas warna, label, status, tindakan yang disarankan)
 KATEGORI = [
     (0, "biru", "Tidak Ada Kemiripan", "Unik",
      "Tidak ada teks yang cocok. Dokumen sepenuhnya unik."),
@@ -118,10 +114,10 @@ KATEGORI = [
 
 
 def tingkat(persen: float) -> tuple:
-    """Kategori warna: 0% biru, 1-24% hijau, 25-49% kuning, 50-74% oranye, 75-100% merah."""
+    # Kategori skor berdasarkan angka bulat yang ditampilkan
     if persen <= 0:
         return KATEGORI[0][1:4]
-    bulat = round(persen)  # dibandingkan dengan angka yang ditampilkan (tanpa desimal)
+    bulat = round(persen)
     for batas, kelas, label, status, _ in KATEGORI[1:-1]:
         if bulat < batas:
             return kelas, label, status
@@ -133,7 +129,7 @@ def judul_dokumen(nama: str) -> str:
 
 
 def _svg_mask(isi: str, lebar: str = "1.8") -> str:
-    """SVG sebagai data URI untuk CSS mask. st.html membuang tag <svg>, jadi ikon digambar lewat CSS."""
+    # Ikon SVG dalam bentuk CSS mask, karena st.html membuang tag <svg>
     svg = (
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' "
         f"stroke-width='{lebar}' stroke-linecap='round' stroke-linejoin='round'>{isi}</svg>"
@@ -359,9 +355,7 @@ def terjemahkan_cache(teks: str) -> str:
 
 
 def terjemahkan_dokumen(docs: list, log: list, progres=None) -> tuple:
-    """Terjemahkan dokumen berbahasa Inggris ke Indonesia sebelum diproses.
-    Mengembalikan (docs baru, {nama: teks asli} untuk dokumen yang diterjemahkan).
-    progres(i, nama) dipanggil sebelum setiap dokumen diproses."""
+    # Terjemahkan dokumen berbahasa Inggris, teks aslinya disimpan untuk ditampilkan
     hasil, asli = [], {}
     for i, (nama, teks) in enumerate(docs):
         if progres:
@@ -379,16 +373,17 @@ def terjemahkan_dokumen(docs: list, log: list, progres=None) -> tuple:
 
 
 def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
-    """Jalankan pengecekan dengan progress bar per tahap:
-    baca dokumen -> (terjemahan) -> preprocessing per dokumen -> Rabin-Karp dan skor kemiripan."""
+    # Tahap 1: baca dokumen
     bar = st.progress(0.0, text="Membaca dokumen...")
     docs, log = bangun_korpus(files, satu_baris=False)
     if len(docs) < 2:
         bar.empty()
         ss.pesan = ("error", "Butuh minimal dua dokumen yang bisa dibaca. " + " ".join(log))
         return
+
+    # Penghitung langkah progress bar
     n = len(docs)
-    total = 2 + n + (n if terjemahkan else 0)  # baca + (terjemahan) + preprocessing + perbandingan
+    total = 2 + n + (n if terjemahkan else 0)
     langkah = 1
 
     def maju(teks: str):
@@ -396,20 +391,27 @@ def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
         bar.progress(min(langkah / total, 1.0), text=teks)
         langkah += 1
 
+    # Tahap 2: terjemahan (opsional)
     asli = {}
     if terjemahkan:
         docs, asli = terjemahkan_dokumen(
             docs, log, progres=lambda i, nama: maju(f"Deteksi bahasa & terjemahan: {nama} ({i + 1}/{n})")
         )
+
+    # Tahap 3: preprocessing per dokumen
     maju("Menyiapkan Sastrawi...")
     pre = ambil_preprocessor()
-    langkah -= 1  # persiapan Sastrawi tidak dihitung sebagai langkah
+    langkah -= 1
     for i, (nama, teks) in enumerate(docs):
         maju(f"Preprocessing: {nama} ({i + 1}/{n})")
-        pre.proses(teks)  # mengisi cache stemming, jadi analisis() berikutnya lebih cepat
+        pre.proses(teks)
+
+    # Tahap 4: pencocokan dan perhitungan skor
     maju(f"Mencocokkan fingerprint (Rabin-Karp) dan menghitung kemiripan {n * (n - 1) // 2} pasangan...")
     analisis(tuple(docs))
     bar.progress(1.0, text="Selesai")
+
+    # Simpan ke riwayat dan siapkan pesan untuk pengguna
     ss.riwayat.insert(
         0,
         {
@@ -417,7 +419,7 @@ def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
             "judul": judul.strip(),
             "waktu": datetime.now(WIB).strftime("%d/%m/%Y; %H:%M"),
             "docs": tuple(docs),
-            "teks_asli": asli,  # nama dokumen -> teks bahasa Inggris sebelum diterjemahkan
+            "teks_asli": asli,
         },
     )
     ss.kunci_upload += 1
@@ -461,7 +463,7 @@ def waktu_teks(ms: float) -> str:
 
 
 def sel_kemiripan(persen: float) -> str:
-    """Mode user: badge Jaccard dengan bar, tanpa waktu komputasi."""
+    # Mode Simple: badge kemiripan dengan bar
     return (
         f'<div class="sim {tingkat(persen)[0]}"><span class="sim-badge">{persen:.2f}%</span>'
         f'<span class="sim-bar"><i style="width:{min(persen, 100):.1f}%"></i></span></div>'
@@ -469,7 +471,7 @@ def sel_kemiripan(persen: float) -> str:
 
 
 def sel_skor(persen: float, waktu_ms: float) -> str:
-    """Badge skor kemiripan (warna mengikuti kategori) dengan waktu komputasi di bawahnya."""
+    # Mode Detailed: badge skor dengan waktu komputasi
     return (
         f'<div class="sim {tingkat(persen)[0]}"><span class="sim-badge">{persen:.2f}%</span>'
         f'<small class="sim-waktu">{waktu_teks(waktu_ms)}</small></div>'
@@ -547,8 +549,7 @@ def halaman_cek():
 
 
 def tombol_mode() -> bool:
-    """Tombol Simple/Detailed. Dipakai di Tabel Hasil Pengecekan dan halaman Lihat Hasil;
-    pilihan disimpan di ss.mode_simpan agar tetap sama saat pindah halaman. True = Detailed."""
+    # Tombol Simple/Detailed, pilihannya tetap tersimpan saat pindah halaman
     simpan = ss.get("mode_simpan") if ss.get("mode_simpan") in ("Simple", "Detailed") else "Simple"
     st.segmented_control(
         "Mode tampilan", ["Simple", "Detailed"], default=simpan, key="mode_tabel",
@@ -569,8 +570,7 @@ def tabel_hasil():
             "dalam satu pengecekan. Angka kecil di bawah skor adalah waktu komputasi algoritma tersebut "
             "(pencocokan Rabin-Karp + rumus) terhadap semua dokumen lain."
             if dev else
-            "Kemiripan adalah overall similarity: persentase kata dokumen tersebut yang cocok dengan dokumen "
-            "lain mana pun dalam satu pengecekan (seperti Turnitin)."
+            "Kemiripan adalah nilai Jaccard tertinggi dokumen tersebut terhadap dokumen lain dalam satu pengecekan."
         )
         kiri.html(
             '<div class="kartu-judul"><div><h3>Tabel Hasil Pengecekan '
@@ -604,7 +604,7 @@ def tabel_hasil():
                         c[3].html(sel_skor(hx["cosine_max"], hx["waktu_ms"]["cosine"]))
                         c[4].html(sel_skor(hx["euclidean_max"], hx["waktu_ms"]["euclidean"]))
                     else:
-                        c[2].html(sel_kemiripan(hx["overall"]))
+                        c[2].html(sel_kemiripan(hx["similarity"]))
                     c[-1].button("Lihat Hasil  →", key=f"lihat_{batch['id']}_{ix}", type="tertiary",
                                  on_click=buka, args=(batch["id"], ix))
 
@@ -612,11 +612,8 @@ def tabel_hasil():
 # ================================================================ halaman: rincian hasil
 
 def kartu_pembanding(hy: dict) -> str:
-    """Dokumen pembanding utuh dengan bagian yang cocok dengan dokumen mana pun di dataset.
-
-    Angka pada highlight adalah nomor dokumen sumber kecocokan (lihat legenda).
-    """
-    lvl_y, label_y, _ = tingkat(hy["overall"])
+    # Dokumen utuh dengan highlight untuk laporan unduhan
+    lvl_y, label_y, _ = tingkat(hy["similarity"])
     badge = f'<span class="badge badge-{lvl_y}">{label_y}</span>'
     return (
         f'<div class="kartu isi"><div class="kepala"><div><b>{esc(hy["nama"])}</b> {badge}'
@@ -629,18 +626,17 @@ def kartu_pembanding(hy: dict) -> str:
 def info_dokumen(hy: dict) -> str:
     terdekat = f' dengan {esc(hy["skor"][0]["nama"])}' if hy["skor"] else ""
     return (
-        f'Overall similarity {hy["overall"]:.2f}% &bull; Jaccard tertinggi {hy["similarity"]:.2f}%{terdekat} &bull; '
+        f'Jaccard similarity tertinggi {hy["similarity"]:.2f}%{terdekat} &bull; '
         f'{angka(hy["kata_cocok"])} dari {angka(len(hy["words"]))} kata ditandai'
     )
 
 
 def tampil_pembanding(hy: dict, nomor: int, teks_asli: str = None):
-    """Satu tab: pratinjau dokumen (kiri) dan rincian bagian cocok dengan dokumen lain (kanan).
-    teks_asli diisi jika dokumen ini diterjemahkan dari bahasa Inggris."""
+    # Isi satu tab: pratinjau dokumen di kiri, rincian bagian cocok di kanan
     awalan = f"d{nomor}-"
     segmen_y = hy["segmen"]
     total_y = len(hy["words"])
-    lvl_y, label_y, _ = tingkat(hy["overall"])
+    lvl_y, label_y, _ = tingkat(hy["similarity"])
     badge = f'<span class="badge badge-{lvl_y}">{label_y}</span>'
     if teks_asli:
         badge += '<span class="badge badge-terjemahan">Diterjemahkan EN &rarr; ID</span>'
@@ -678,7 +674,7 @@ def halaman_detail():
     per_x = analisis(batch["docs"])
     hx = per_x[ss.pilihan[1]]
     segmen, skor = hx["segmen"], hx["skor"]
-    lvl, label, status = tingkat(hx["overall"])
+    lvl, label, status = tingkat(hx["similarity"])
     total = len(hx["words"])
     judul = batch["judul"] or judul_dokumen(hx["nama"])
     pembanding = [r["nama"] for r in skor]
@@ -700,8 +696,7 @@ def halaman_detail():
         f"Laporan Cek Plagiasi: {judul}",
         [("Dokumen", hx["nama"]), ("Diperiksa", batch["waktu"]), ("Dibandingkan dengan", ", ".join(pembanding))],
         [
-            ("Overall similarity", f"{hx['overall']:.2f}% ({label})"),
-            ("Jaccard tertinggi", f"{hx['similarity']:.2f}%"),
+            ("Similarity (Jaccard tertinggi)", f"{hx['similarity']:.2f}% ({label})"),
             ("Total kata diperiksa", angka(total)),
             ("Kata ditandai", angka(hx["kata_cocok"])),
             ("Bagian cocok", f"{len(segmen)} segmen dari {len(hx['sumber'])} dokumen sumber"),
@@ -720,14 +715,14 @@ def halaman_detail():
 
     terbaik = skor[0] if skor else None
     deskripsi = (
-        f"{angka(hx['kata_cocok'])} dari {angka(total)} kata cocok dengan dokumen lain, tersebar di "
-        f"{len(segmen)} segmen. Jaccard tertinggi: {esc(terbaik['nama'])} ({terbaik['jaccard']:.2f}%)."
+        f"Kemiripan tertinggi dengan {esc(terbaik['nama'])} (Jaccard {terbaik['jaccard']:.2f}%). "
+        f"{angka(hx['kata_cocok'])} kata cocok tersebar di {len(segmen)} segmen."
         if terbaik else "Tidak ada dokumen pembanding."
     )
     st.html(
         f'<div class="kartu"><div class="ringkas"><div class="ringkas-kiri">'
-        f'<div class="cincin {lvl}" style="--p:{min(hx["overall"], 100):.1f}"><div>'
-        f'<b>{hx["overall"]:.0f}%</b><span>SIMILARITY</span></div></div>'
+        f'<div class="cincin {lvl}" style="--p:{min(hx["similarity"], 100):.1f}"><div>'
+        f'<b>{hx["similarity"]:.0f}%</b><span>SIMILARITY</span></div></div>'
         f"<div><h4>Tingkat {label}</h4><p>{deskripsi}</p></div></div>"
         '<div class="statistik">'
         f'<div class="stat"><small>Total Kata Diperiksa</small><b>{angka(total)}</b><span>{ext}</span></div>'
@@ -750,7 +745,7 @@ def halaman_detail():
         kiri.html(f'<div class="subjudul" style="margin:0">SKOR {esc(hx["nama"]).upper()} TERHADAP DOKUMEN LAIN</div>')
         with kanan:
             dev = tombol_mode()
-        metrik = ("jaccard", "cosine", "euclidean") if dev else ("jaccard",)
+        metrik = METRIK if dev else METRIK[:1]
 
         def sel(r: dict, m: str) -> str:
             waktu = f'<small>{waktu_teks(1000 * r["waktu"][m])}</small>' if dev else ""
@@ -776,7 +771,7 @@ def halaman_detail():
         "satu per tab. Setiap dokumen bergiliran dibandingkan dengan dokumen sisanya; bagian yang cocok "
         "ditandai dengan nomor dokumen sumbernya.</p></div>"
     )
-    label_tab = [f"{i + 1}. {p['nama']} · {p['overall']:.1f}%" for i, p in enumerate(per_x)]
+    label_tab = [f"{i + 1}. {p['nama']} · {p['similarity']:.1f}%" for i, p in enumerate(per_x)]
     tabs = st.tabs(label_tab, default=label_tab[ss.pilihan[1]])
     for i, (tab, hy) in enumerate(zip(tabs, per_x)):
         with tab:
@@ -784,8 +779,7 @@ def halaman_detail():
     st.html(
         '<div class="catatan"><b>Catatan Akademik: Persentase similarity menunjukkan kemiripan teks, bukan '
         "penentu plagiasi secara mutlak. Tinjau setiap segmen yang ditandai sebelum memberikan penilaian akhir.</b>"
-        "<br>Similarity = overall similarity: kata yang cocok dengan dokumen lain mana pun dibagi total kata "
-        "dokumen (seperti Turnitin). Jaccard per pasangan ada di tabel skor. Warna highlight "
+        "<br>Similarity = Jaccard Coefficient tertinggi terhadap dokumen pembanding. Warna highlight "
         "mengikuti warna nomor dokumen sumber di legenda.</div>"
     )
 
@@ -823,10 +817,8 @@ def halaman_panduan():
         "dihapus, dan imbuhan dipotong dengan Sastrawi. Teks lalu dipecah menjadi n-gram dua kata, setiap n-gram "
         "diubah menjadi nilai hash dengan Rolling Hash, dan dicocokkan dengan algoritma Rabin-Karp. Skor dihitung "
         "dengan tiga ukuran:</p><ul>"
-        "<li><b>Overall similarity</b> (skor utama, seperti Turnitin): jumlah kata dokumen yang cocok dengan "
-        "dokumen lain mana pun dibagi total kata dokumen. Menentukan tingkat kemiripan dan warna kategori.</li>"
-        "<li><b>Jaccard</b>: jumlah fingerprint yang sama dibagi jumlah fingerprint unik gabungan kedua dokumen, "
-        "per pasangan dokumen.</li>"
+        "<li><b>Jaccard</b>: jumlah fingerprint yang sama dibagi jumlah fingerprint unik gabungan kedua dokumen. "
+        "Skor utama untuk tingkat kemiripan dan warna kategori.</li>"
         "<li><b>Cosine</b>: sudut antara vektor frekuensi fingerprint kedua dokumen.</li>"
         "<li><b>Euclidean</b>: jarak antara vektor frekuensi yang sudah dinormalisasi, diubah menjadi persen "
         "(jarak 0 = 100%).</li></ul>"
