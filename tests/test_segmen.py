@@ -1,7 +1,6 @@
 from core.ngram import buat_ngram
 from core.rolling_hash import buat_fingerprint
-from core.rabin_karp import cocokkan
-from core.segmen import sumber_teratas, susun_segmen, tingkat_sorot
+from core.segmen import sumber_teratas, susun_segmen
 
 
 def siapkan(pre, teks, mod=10**9):
@@ -58,24 +57,3 @@ def test_identik_penuh(pre, contoh):
     nama, pres, fps = siapkan(pre, teks)
     seg = susun_segmen(0, nama, teks, pres, fps)
     assert sum(s["kata"] for s in seg) / len(pres[0]["words"]) > 0.99
-
-
-def test_tingkat_sorot_per_algoritma(pre):
-    # "media sosial" muncul 2x di kedua dokumen, "gambar bagus" 1x, "lukis indah" hanya di dokumen 0
-    teks = ["media sosial. gambar bagus. media sosial. lukis indah", "media sosial. gambar bagus. media sosial"]
-    nama, pres, fps = siapkan(pre, teks)
-    sorot = tingkat_sorot(len(pres[0]["words"]), fps[0], [(fps[1], cocokkan(fps[0], fps[1])["idx_a"])])
-    assert sorot["jaccard"] == [2, 2, 2, 2, 2, 2, 0, 0]
-    assert sorot["cosine"] == [3, 3, 1, 1, 3, 3, 0, 0]
-
-    # Kata yang ditandai sama di semua algoritma dan sama dengan rentang segmen
-    ditandai = {w for s in susun_segmen(0, nama, teks, pres, fps) for w in range(s["lo"], s["hi"] + 1)}
-    for tingkat in sorot.values():
-        assert {w for w, t in enumerate(tingkat) if t} == ditandai
-
-
-def test_tingkat_euclidean_turun_jika_frekuensi_beda(pre):
-    teks = ["media sosial " + "media sosial " * 5 + "kucing tidur", "media sosial burung terbang kucing tidur"]
-    _, pres, fps = siapkan(pre, teks)
-    sorot = tingkat_sorot(len(pres[1]["words"]), fps[1], [(fps[0], cocokkan(fps[1], fps[0])["idx_a"])])
-    assert sorot["euclidean"][0] < 3

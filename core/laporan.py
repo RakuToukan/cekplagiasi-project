@@ -8,9 +8,6 @@ PALET_DOK = [
     ("#c2410c", "#fdebdd"), ("#0e7490", "#ddf3f7"), ("#9d2bb3", "#f6e3fa"), ("#4d5bd6", "#e7e9fb"),
 ]
 
-# Kepekatan highlight per tingkat (nilai alpha heksadesimal)
-KEPEKATAN = {0: "00", 1: "1a", 2: "47", 3: "85"}
-
 
 def warna_dok(nomor: int) -> tuple:
     # Warna berulang jika dokumen lebih banyak dari palet
@@ -73,42 +70,24 @@ def legenda(nama: List[str]) -> str:
     return f'<div class="legenda"><b>Nomor dokumen:</b>{item}</div>'
 
 
-def daftar_sumber(sumber: List[dict], metrik: str = "jaccard") -> str:
-    # Daftar dokumen sumber, diurutkan dari skor tertinggi menurut metrik yang dipilih
+def daftar_sumber(sumber: List[dict]) -> str:
+    # Daftar dokumen sumber beserta skor Jaccard
     if not sumber:
         return '<p class="hint">Tidak ada dokumen lain yang cocok.</p>'
     baris = []
-    for a in sorted(sumber, key=lambda a: (-a[metrik], a["y"])):
+    for a in sumber:
         tegas, _ = warna_dok(a["nomor"])
         baris.append(
             f'<div class="src-item"><div class="src-top">'
             f'<span class="src-num" style="background:{tegas}">{a["nomor"]}</span></div>'
-            f'<div class="src-row"><b>{_esc(a["nama"])}</b><span class="src-pct">{a[metrik]:.2f}%</span></div>'
-            f'<small>{metrik.capitalize()} similarity &bull; {a["kata"]} kata ditandai</small></div>'
+            f'<div class="src-row"><b>{_esc(a["nama"])}</b><span class="src-pct">{a["jaccard"]:.2f}%</span></div>'
+            f'<small>Jaccard similarity &bull; {a["kata"]} kata ditandai</small></div>'
         )
     return "".join(baris)
 
 
-def _isi_sorot(teks: str, words: list, lo: int, hi: int, tingkat: List[int], warna: str) -> str:
-    # Kata berurutan dengan tingkat sama digabung, makin tinggi tingkatnya makin pekat warnanya
-    bagian = []
-    i = lo
-    while i <= hi:
-        j = i
-        while j < hi and tingkat[j + 1] == tingkat[i]:
-            j += 1
-        akhir = words[j + 1]["start"] if j < hi else words[j]["end"]
-        bagian.append(
-            f'<span style="background:{warna}{KEPEKATAN[tingkat[i]]}">{_esc(teks[words[i]["start"]:akhir])}</span>'
-        )
-        i = j + 1
-    return "".join(bagian)
-
-
-def render_dokumen(teks: str, words: list, segmen: List[dict], tautan: bool = True, awalan_id: str = "",
-                   tingkat: List[int] = None) -> str:
-    # Teks asli dengan highlight, warnanya mengikuti dokumen sumber utama.
-    # tingkat: kekuatan highlight tiap kata; jika kosong, semua highlight sama kuat.
+def render_dokumen(teks: str, words: list, segmen: List[dict], tautan: bool = True, awalan_id: str = "") -> str:
+    # Teks asli dengan highlight, warnanya mengikuti dokumen sumber utama
     bagian = []
     pos = 0
     for s in sorted(segmen, key=lambda s: s["lo"]):
@@ -116,13 +95,9 @@ def render_dokumen(teks: str, words: list, segmen: List[dict], tautan: bool = Tr
         bagian.append(_esc(teks[pos:awal]))
         judul = _esc(f"Cocok dengan {', '.join([s['sumber']] + s['sumber_lain'])}")
         tegas, lembut = warna_dok(s["nomor_dok"][0])
-        if tingkat:
-            latar, isi = "transparent", _isi_sorot(teks, words, s["lo"], s["hi"], tingkat, tegas)
-        else:
-            latar, isi = lembut, _esc(teks[awal:akhir])
         tanda = (
-            f'<mark class="seg-mark" style="background:{latar};border-color:{tegas}" title="{judul}">'
-            f"{_nomor(s)}{isi}</mark>"
+            f'<mark class="seg-mark" style="background:{lembut};border-color:{tegas}" title="{judul}">'
+            f"{_nomor(s)}{_esc(teks[awal:akhir])}</mark>"
         )
         if tautan:
             tanda = f'<a class="seg-link" href="#seg-{awalan_id}{s["no"]}">{tanda}</a>'
