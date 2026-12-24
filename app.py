@@ -399,7 +399,7 @@ def jalankan_cek(files: list, judul: str, terjemahkan: bool = False):
         )
 
     # Tahap 3: preprocessing per dokumen
-    maju("Menyiapkan Sastrawi...")
+    maju("Menyiapkan model lemmatization...")
     pre = ambil_preprocessor()
     langkah -= 1
     for i, (nama, teks) in enumerate(docs):
@@ -814,7 +814,7 @@ def halaman_panduan():
         "(lihat legenda di halaman hasil). Warna highlight mengikuti dokumen sumber utama bagian tersebut, "
         "dan angka di depannya menunjukkan semua dokumen yang memuat bagian yang sama.</p>"
         "<h4>Cara kerja singkat</h4><p>Teks dibersihkan (huruf kecil, hapus angka dan tanda baca), kata henti "
-        "dihapus, dan imbuhan dipotong dengan Sastrawi. Teks lalu dipecah menjadi n-gram dua kata, setiap n-gram "
+        "dihapus, dan setiap kata diubah ke bentuk dasarnya (lemmatization) dengan Stanza. Teks lalu dipecah menjadi n-gram dua kata, setiap n-gram "
         "diubah menjadi nilai hash dengan Rolling Hash, dan dicocokkan dengan algoritma Rabin-Karp. Skor dihitung "
         "dengan tiga ukuran:</p><ul>"
         "<li><b>Jaccard</b>: jumlah fingerprint yang sama dibagi jumlah fingerprint unik gabungan kedua dokumen. "

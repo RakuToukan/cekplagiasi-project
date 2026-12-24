@@ -5,7 +5,7 @@
 1. Unggah n dokumen (`.txt`, `.pdf`, `.docx`).
 2. Semua dokumen digabung menjadi `corpus.txt`, satu dokumen per baris: `nama<TAB>teks`.
 3. (Opsional) Dokumen berbahasa Inggris dideteksi lalu diterjemahkan ke Indonesia.
-4. Preprocessing (Sastrawi): huruf kecil, hapus URL, angka, tanda baca, tokenisasi, hapus kata henti, potong imbuhan.
+4. Preprocessing: huruf kecil, hapus URL, angka, tanda baca, tokenisasi, hapus kata henti (Sastrawi), lemmatization (Stanza).
 5. N-gram kata, lalu Rolling Hash `H = (c1*b^(k-1) + ... + ck) mod q` menjadi fingerprint.
 6. Setiap dokumen bergantian menjadi X dan dibandingkan dengan semua dokumen lain (Rabin-Karp dengan verifikasi string).
 7. Hasil: Jaccard Coefficient per pasangan, bagian cocok bernomor, dan laporan HTML.
@@ -27,6 +27,8 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+Model lemmatization bahasa Indonesia diunduh otomatis saat pengecekan pertama, jadi pengecekan pertama lebih lama.
+
 Klik **Coba dengan dokumen contoh** di formulir untuk mencoba dengan dokumen di `sample_docs/`.
 
 ## Deploy ke Streamlit Community Cloud
@@ -43,8 +45,8 @@ pip install pytest
 python -m pytest -q
 ```
 
-`tests/test_similarity.py` memastikan hasilnya sama dengan notebook untuk dua dokumen contoh:
-294 dan 242 fingerprint, irisan 72, gabungan 464, Jaccard 15.52%.
+`tests/test_similarity.py` memastikan hasil dua dokumen contoh tetap sama dengan nilai acuan:
+293 dan 242 fingerprint, irisan 72, gabungan 463, Jaccard 15.55%.
 
 ## Struktur
 
@@ -52,7 +54,7 @@ python -m pytest -q
 app.py              UI Streamlit (Cek Plagiasi, Rincian Hasil, Panduan, Tentang Kami)
 core/extract.py     ekstraksi teks .txt/.pdf/.docx
 core/merge.py       gabung n dokumen ke corpus.txt dan baca kembali
-core/preprocess.py  preprocessing Sastrawi + pemetaan token ke kata asli (orig_idx)
+core/preprocess.py  preprocessing (Sastrawi + Stanza) + pemetaan token ke kata asli (orig_idx)
 core/ngram.py       n-gram kata
 core/rolling_hash.py rolling hash dan fingerprint
 core/rabin_karp.py  pencocokan hash + verifikasi string (spurious hit)
